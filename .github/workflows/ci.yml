@@ -47,6 +47,13 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm test:integration
       - run: pnpm build
+      # One-time public-service acceptance for the dedicated audit branch only.
+      - name: Live provider acceptance
+        if: github.head_ref == 'fix/lot4-acceptance'
+        continue-on-error: true
+        run: node tests/smoke/live-routing.mjs
+        env:
+          ATLAS_LIVE_DISPOSABLE: '1'
       - run: pnpm smoke:api
       - run: pnpm smoke:web
         env:
