@@ -591,20 +591,42 @@ export function App() {
       active = false;
     };
   }, [visitPlaceQuery]);
+  const sameDayLeg = Boolean(
+    selectedLeg &&
+    timeline?.visits.some((visit) => visit.id === selectedLeg.fromVisitId) &&
+    timeline?.visits.some((visit) => visit.id === selectedLeg.toVisitId),
+  );
+  const suggestedLegDate = sameDayLeg ? (selectedDay?.localDate ?? '') : '';
+  const datetimeInput = (value: string | null) =>
+    value ? value.slice(0, 16).replace(' ', 'T') : '';
+  const legDraftDirty = Boolean(
+    selectedLeg &&
+    (legMode !== (selectedLeg.transportMode ?? '') ||
+      legConfidence !== selectedLeg.transportConfidence ||
+      departureDate !== (selectedLeg.departureLocalDate ?? suggestedLegDate) ||
+      departureTime !== (selectedLeg.departureLocalTime?.slice(0, 5) ?? '') ||
+      arrivalDate !== (selectedLeg.arrivalLocalDate ?? suggestedLegDate) ||
+      arrivalTime !== (selectedLeg.arrivalLocalTime?.slice(0, 5) ?? '') ||
+      departureRangeStart !== datetimeInput(selectedLeg.departureRangeStart) ||
+      departureRangeEnd !== datetimeInput(selectedLeg.departureRangeEnd) ||
+      arrivalRangeStart !== datetimeInput(selectedLeg.arrivalRangeStart) ||
+      arrivalRangeEnd !== datetimeInput(selectedLeg.arrivalRangeEnd) ||
+      departureZone !== (selectedLeg.departureTimeZone ?? '') ||
+      arrivalZone !== (selectedLeg.arrivalTimeZone ?? '') ||
+      departurePrecision !== selectedLeg.departureTimePrecision ||
+      arrivalPrecision !== selectedLeg.arrivalTimePrecision ||
+      departureCertainty !== selectedLeg.departureTimeConfidence ||
+      arrivalCertainty !== selectedLeg.arrivalTimeConfidence),
+  );
+
   useEffect(() => {
     if (!selectedLeg) return;
-    const sameDay = Boolean(
-      timeline?.visits.some((visit) => visit.id === selectedLeg.fromVisitId) &&
-      timeline?.visits.some((visit) => visit.id === selectedLeg.toVisitId),
-    );
-    const suggestedDate = sameDay ? (selectedDay?.localDate ?? '') : '';
+    const suggestedDate = suggestedLegDate;
     setLegMode(selectedLeg.transportMode ?? '');
     setDepartureDate(selectedLeg.departureLocalDate ?? suggestedDate);
     setDepartureTime(selectedLeg.departureLocalTime?.slice(0, 5) ?? '');
     setArrivalDate(selectedLeg.arrivalLocalDate ?? suggestedDate);
     setArrivalTime(selectedLeg.arrivalLocalTime?.slice(0, 5) ?? '');
-    const datetimeInput = (value: string | null) =>
-      value ? value.slice(0, 16).replace(' ', 'T') : '';
     setDepartureRangeStart(datetimeInput(selectedLeg.departureRangeStart));
     setDepartureRangeEnd(datetimeInput(selectedLeg.departureRangeEnd));
     setArrivalRangeStart(datetimeInput(selectedLeg.arrivalRangeStart));
@@ -616,7 +638,7 @@ export function App() {
     setDepartureCertainty(selectedLeg.departureTimeConfidence);
     setArrivalCertainty(selectedLeg.arrivalTimeConfidence);
     setLegConfidence(selectedLeg.transportConfidence as 'confirmed' | 'estimated' | 'unknown');
-  }, [selectedLeg?.id, selectedLeg?.revision, selectedDay?.localDate, timeline?.visits]);
+  }, [selectedLeg?.id, selectedLeg?.revision, suggestedLegDate]);
 
   useEffect(() => {
     let active = true;
@@ -2297,7 +2319,7 @@ export function App() {
                         key={selectedLeg.id + ':' + selectedLeg.revision}
                         leg={selectedLeg}
                         disabled={pending || dayReadOnly}
-                        unsaved={legMode !== (selectedLeg.transportMode ?? '')}
+                        unsaved={legDraftDirty}
                         onPreview={setRoutePreview}
                         onSaved={async () => {
                           if (tripId && dayId) {

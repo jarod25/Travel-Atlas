@@ -4,6 +4,7 @@ test('A pending railway proposal survives reload and becomes one estimated route
   page,
   request,
 }) => {
+  test.setTimeout(60000);
   const title = `Synthetic route journey ${Date.now()}`;
   const tripResponse = await request.post('/api/v1/trips', { data: { title } });
   expect(tripResponse.status()).toBe(201);
@@ -81,6 +82,23 @@ test('A pending railway proposal survives reload and becomes one estimated route
   await page.getByRole('button', { name: 'Calculate route' }).click();
   await expect(page.getByText('Geographic provider HTTP 503')).toBeVisible();
   expect((await getRoutes()).selectedVersionId).toBe(accepted.selectedVersionId);
+
+  // Accept a second version, then explicitly restore the first version.
+  await page.getByLabel('Railway profile').selectOption('tgv_all');
+  await page.getByLabel('Via coordinates', { exact: false }).fill('7.4, 47.8');
+  await page.getByRole('button', { name: 'Calculate route' }).click();
+  await expect(page.getByText('Estimated proposal · openrailrouting')).toBeVisible();
+  await page.getByRole('button', { name: 'Accept route' }).click();
+  await expect(page.getByText('Saved route versions (2)')).toBeVisible();
+  await page.getByText('Saved route versions (2)').click();
+  await page.getByRole('button', { name: 'Select version 1' }).click();
+  await expect
+    .poll(async () => (await getRoutes()).selectedVersionId)
+    .toBe(accepted.selectedVersionId);
+  await page.reload();
+  await openLeg();
+  await page.getByText('Edit intermediate waypoints').click();
+  await expect(page.getByLabel('Via coordinates', { exact: false })).toHaveValue('7.3, 47.7');
 
   // An unsaved mode must not be used to calculate a different saved mode.
   await page.getByLabel('Transport mode', { exact: true }).selectOption('walking');

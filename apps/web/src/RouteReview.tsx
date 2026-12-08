@@ -251,7 +251,8 @@ export function RouteReview({
         {routes?.versions.map((version) => (
           <article key={version.id}>
             <p>
-              Version {version.versionNumber} · {version.confidence} · {version.provider ?? 'Manual'}
+              Version {version.versionNumber} · {version.confidence} ·{' '}
+              {version.provider ?? 'Manual'}
               {version.id === routes.selectedVersionId ? ' · Selected' : ''}
             </p>
             {version.id !== routes.selectedVersionId && (
@@ -269,7 +270,9 @@ export function RouteReview({
                   Select version {version.versionNumber}
                 </button>
                 {!version.canSelect && (
-                  <small>Saved endpoints or transport do not match, or provenance is unknown.</small>
+                  <small>
+                    Saved endpoints or transport do not match, or provenance is unknown.
+                  </small>
                 )}
               </>
             )}
