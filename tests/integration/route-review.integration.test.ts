@@ -202,14 +202,8 @@ describe('Provider candidates', () => {
       ])
       .returning();
     placeIds.push(...endpoints.map((place) => place.id));
-    await db
-      .update(visits)
-      .set({ placeId: endpoints[0].id })
-      .where(eq(visits.id, f.points[0].id));
-    await db
-      .update(visits)
-      .set({ placeId: endpoints[1].id })
-      .where(eq(visits.id, f.points[1].id));
+    await db.update(visits).set({ placeId: endpoints[0].id }).where(eq(visits.id, f.points[0].id));
+    await db.update(visits).set({ placeId: endpoints[1].id }).where(eq(visits.id, f.points[1].id));
     const input = await routeInput(db, f.leg.id);
     if (!input) throw new Error('Expected saved endpoints');
     return { ...f, input, endpoints };
@@ -259,7 +253,10 @@ describe('Provider candidates', () => {
     const f = await providerFixture();
     const saved = await saveCandidate(db, f.input, candidate);
     if (saved.status !== 'ok') throw new Error('Expected proposal');
-    await db.update(places).set({ location: [0.1, 0.1] }).where(eq(places.id, f.endpoints[0].id));
+    await db
+      .update(places)
+      .set({ location: [0.1, 0.1] })
+      .where(eq(places.id, f.endpoints[0].id));
     expect(await saveCandidate(db, f.input, candidate)).toEqual({ status: 'stale' });
     expect(await reviewCandidate(db, f.leg.id, saved.id, 'accept')).toEqual({ status: 'stale' });
     expect((await listRoutes(db, f.leg.id))?.proposals[0].status).toBe('invalidated');
