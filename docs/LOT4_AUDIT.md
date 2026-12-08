@@ -17,3 +17,14 @@ develop after PR 83. A green mocked CI is not real-provider acceptance.
 
 Valhalla contract: https://valhalla.github.io/valhalla/api/route/api-reference/
 and https://valhalla.github.io/valhalla/api/decoding/
+
+## Live acceptance, December 9 (JST)
+
+CI run 48106922973: 53 unit, 94 integration and 24 Playwright tests passed.
+The live Valhalla pedestrian request passed through API persistence and acceptance.
+Both TGV cases and Photon failed with an upstream error that the original adapter
+masked. The follow-up uses the documented Photon /api endpoint, requests minimal
+rail output, and preserves HTTP status codes without exposing endpoint coordinates.
+
+External services are low-volume opt-in dependencies; an upstream failure does
+not create a route or a visit. See the next live smoke result for the final status.

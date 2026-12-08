@@ -8,7 +8,7 @@ createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1:31989');
   response.setHeader('Content-Type', 'application/json');
   if (url.pathname === '/health') return response.end('{}');
-  if (url.pathname === '/api/') {
+  if (url.pathname === '/api') {
     return response.end(
       JSON.stringify({
         features: [

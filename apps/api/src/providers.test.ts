@@ -74,15 +74,16 @@ describe('Geographic provider adapters', () => {
 
   it('does not invent a route when the provider fails or the mode is unsupported', async () => {
     const providers = createProviders(config, async () => new Response('', { status: 503 }));
-    await expect(providers.route(input)).rejects.toThrow('unavailable');
+    await expect(providers.route(input)).rejects.toThrow('Geographic provider HTTP 503');
     await expect(providers.route({ ...input, transportMode: 'plane' })).rejects.toThrow(
       'No network',
     );
   });
 
   it('returns explicit geocoding suggestions without confirming a visit', async () => {
-    const providers = createProviders(config, async () =>
-      Response.json({
+    const providers = createProviders(config, async (url) => {
+      expect(new URL(String(url)).pathname).toBe('/api');
+      return Response.json({
         features: [
           {
             geometry: { type: 'Point', coordinates: [7, 47] },
@@ -94,8 +95,8 @@ describe('Geographic provider adapters', () => {
             },
           },
         ],
-      }),
-    );
+      });
+    });
     expect(await providers.search('station')).toEqual([
       {
         name: 'Synthetic station',
