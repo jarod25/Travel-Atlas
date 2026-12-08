@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { atlasApi } from './api';
 import type { GeocodeResult, Place } from './api';
 
@@ -15,6 +15,13 @@ export function GeocodeSearch({
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   async function search() {
     setBusy(true);
@@ -36,6 +43,7 @@ export function GeocodeSearch({
     setError('');
     try {
       const place = await atlasApi.addGeocodedPlace(result);
+      if (!mounted.current) return;
       onCreated(place);
       setResults([]);
       setSearched(false);

@@ -146,6 +146,7 @@ export async function listRoutes(db: PostgresJsDatabase, id: string) {
   if (!leg) return null;
   const proposals = await db.execute(sql`
     SELECT id, status, provider, parameters, created_at AS "createdAt",
+      accepted_route_version_id AS "acceptedRouteVersionId",
       ST_AsGeoJSON(geometry)::json AS geometry,
       ST_Length(geometry::geography) AS "distanceMeters"
     FROM route_proposals WHERE leg_id = ${id} ORDER BY created_at DESC, id

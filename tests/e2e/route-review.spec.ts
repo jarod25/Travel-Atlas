@@ -68,6 +68,26 @@ test('A pending railway proposal survives reload and becomes one estimated route
   expect(accepted.versions).toHaveLength(1);
   expect(accepted.versions[0].confidence).toBe('estimated');
   expect(accepted.selectedVersionId).toBe(accepted.versions[0].id);
+
+  // A fresh editor must preserve the profile and waypoints of the accepted version.
+  await page.reload();
+  await openLeg();
+  await expect(page.getByLabel('Railway profile')).toHaveValue('tgv_all');
+  await page.getByText('Edit intermediate waypoints').click();
+  await expect(page.getByLabel('Via coordinates', { exact: false })).toHaveValue('7.3, 47.7');
+
+  // A failed recalculation must not remove an accepted version or invent a route.
+  await page.getByLabel('Railway profile').selectOption('non_tgv');
+  await page.getByRole('button', { name: 'Calculate route' }).click();
+  await expect(page.getByText('Geographic provider HTTP 503')).toBeVisible();
+  expect((await getRoutes()).selectedVersionId).toBe(accepted.selectedVersionId);
+
+  // An unsaved mode must not be used to calculate a different saved mode.
+  await page.getByLabel('Transport mode', { exact: true }).selectOption('walking');
+  await expect(page.getByRole('button', { name: 'Calculate route' })).toBeDisabled();
+  await expect(
+    page.getByText('Save Leg changes before calculating or reviewing routes.'),
+  ).toBeVisible();
 });
 
 test('External Place lookup is explicit and reuses the same provider identity', async ({
@@ -99,4 +119,27 @@ test('External Place lookup is explicit and reuses the same provider identity', 
   expect(second.id).toBe(first.id);
   expect(second.name).toBe(first.name);
   expect(second.location).toEqual(first.location);
+});
+
+test('External Place search can create a Visit through the actual editor', async ({
+  page,
+  request,
+}) => {
+  const title = 'Synthetic geocode UI ' + Date.now();
+  const trip = await (await request.post('/api/v1/trips', { data: { title } })).json();
+  const day = await (await request.post('/api/v1/trips/' + trip.id + '/days', { data: {} })).json();
+  await page.goto('/trips/' + trip.id + '?day=' + day.id);
+  await page.locator('#place-search').fill('synthetic provider');
+  await page.getByRole('button', { name: 'Search external map' }).click();
+  await expect(page.getByText('Synthetic provider station, Synthetic city')).toBeVisible();
+  await page.getByRole('button', { name: 'Use Place from suggestion' }).click();
+  await expect(page.getByRole('button', { name: '+ Add visit' })).toBeEnabled();
+  await page.getByRole('button', { name: '+ Add visit' }).click();
+  await expect(page.locator('.visit-row')).toContainText('Synthetic provider station');
+  const timeline = await (
+    await request.get('/api/v1/trips/' + trip.id + '/days/' + day.id + '/timeline')
+  ).json();
+  expect(timeline.visits).toHaveLength(1);
+  expect(timeline.visits[0].placeLocation).toEqual([7, 47]);
+  expect(timeline.legs).toHaveLength(0);
 });

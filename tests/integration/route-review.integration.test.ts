@@ -246,6 +246,7 @@ describe('Provider candidates', () => {
     expect(routes?.versions).toHaveLength(1);
     expect(routes?.versions[0].confidence).toBe('estimated');
     expect(routes?.selectedVersionId).toBe(routes?.versions[0].id);
+    expect(routes?.proposals[0].acceptedRouteVersionId).toBe(routes?.selectedVersionId);
   });
 
   it('records intermediate waypoints with the accepted version', async () => {

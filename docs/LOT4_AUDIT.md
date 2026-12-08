@@ -28,3 +28,16 @@ rail output, and preserves HTTP status codes without exposing endpoint coordinat
 
 External services are low-volume opt-in dependencies; an upstream failure does
 not create a route or a visit. See the next live smoke result for the final status.
+
+## Follow-up review
+
+The latest previous live run (48107722363) passed Valhalla pedestrian routing,
+but OpenRailRouting returned HTTP 403 twice and Photon timed out. No further
+automatic attempts against blocked public services; the isolated live smoke
+remains available for explicit use with an approved provider configuration.
+The normal CI never depends on public-service uptime.
+
+Review found additional defects: an accepted proposal's routing parameters
+were not restored in a fresh editor; an unsaved transport could disagree
+with the mode sent to a provider; a provider timeout was indistinguishable
+from other failures. Follow-up tests cover these and partial road responses.

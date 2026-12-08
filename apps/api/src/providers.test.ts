@@ -80,6 +80,31 @@ describe('Geographic provider adapters', () => {
     );
   });
 
+  it('distinguishes upstream timeouts from network failures', async () => {
+    const providers = createProviders(config, async () => {
+      throw new DOMException('Request deadline', 'TimeoutError');
+    });
+    await expect(providers.route(input)).rejects.toMatchObject({ status: 504 });
+  });
+
+  it('does not send invalid saved coordinates to a provider', async () => {
+    const providers = createProviders(config, async () => {
+      throw new Error('Unexpected external request');
+    });
+    await expect(providers.route({ ...input, from: [181, 47] })).rejects.toMatchObject({
+      status: 422,
+    });
+  });
+
+  it('rejects a partial Valhalla itinerary through intermediate points', async () => {
+    const providers = createProviders(config, async () =>
+      Response.json({ trip: { legs: [{ shape: '_{ssxA_{fjL_seK_qo]_oyo@_qo]' }] } }),
+    );
+    await expect(
+      providers.route({ ...input, transportMode: 'walking' }, 'non_tgv', [[7.5, 47.2]]),
+    ).rejects.toThrow('incomplete route');
+  });
+
   it('returns explicit geocoding suggestions without confirming a visit', async () => {
     const providers = createProviders(config, async (url) => {
       expect(new URL(String(url)).pathname).toBe('/api');

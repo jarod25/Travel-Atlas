@@ -2297,6 +2297,7 @@ export function App() {
                         key={selectedLeg.id + ':' + selectedLeg.revision}
                         leg={selectedLeg}
                         disabled={pending || dayReadOnly}
+                        unsaved={legMode !== (selectedLeg.transportMode ?? '')}
                         onPreview={setRoutePreview}
                         onSaved={async () => {
                           if (tripId && dayId) {
