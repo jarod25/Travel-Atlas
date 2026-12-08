@@ -1416,7 +1416,7 @@ export function App() {
                 key={trip.id}
                 style={{ marginLeft: Math.min(depth, 6) * 12 }}
               >
-                <span>{trip.isArchived ? 'ARCHIVED TRIP' : 'TRIP'}</span>
+                <span>{isTripActive(trip) ? 'TRIP' : 'ARCHIVED TRIP'}</span>
                 <strong>
                   {depth ? '↳ '.repeat(depth) : ''}
                   {trip.title}
@@ -1521,7 +1521,10 @@ export function App() {
             <section className="recent-trips" aria-label="Recently modified trips">
               <h2>Recently modified trips</h2>
               {lastEditorTrip && (
-                <button className="resume-trip" onClick={() => navigate('editor', lastEditorTrip.id)}>
+                <button
+                  className="resume-trip"
+                  onClick={() => navigate('editor', lastEditorTrip.id)}
+                >
                   Resume last opened trip: {lastEditorTrip.title}
                 </button>
               )}

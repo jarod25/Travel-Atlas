@@ -44,3 +44,37 @@ test('Trip activity refreshes after a Visit and the last editor trip survives re
   await page.reload();
   await expect(page.getByRole('heading', { name: first.title })).toBeVisible();
 });
+
+test('An archived ancestor hides its children from active trip selectors', async ({
+  page,
+  request,
+}) => {
+  const suffix = Date.now();
+  const parentResponse = await request.post('/api/v1/trips', {
+    data: { title: `Synthetic archived parent ${suffix}` },
+  });
+  expect(parentResponse.status()).toBe(201);
+  const parent = await parentResponse.json();
+  const childResponse = await request.post('/api/v1/trips', {
+    data: { title: `Synthetic archived child ${suffix}`, parentTripId: parent.id },
+  });
+  expect(childResponse.status()).toBe(201);
+  const child = await childResponse.json();
+  const archived = await request.patch(`/api/v1/trips/${parent.id}`, {
+    headers: { 'If-Match': `"${parent.revision}"` },
+    data: { isArchived: true },
+  });
+  expect(archived.status()).toBe(200);
+
+  await page.goto('/editor');
+  const selector = page.getByLabel('Select trip');
+  await expect(selector).toBeVisible();
+  await expect(selector.locator(`option[value="${child.id}"]`)).toHaveCount(0);
+  await page.getByLabel('Include archived trips').check();
+  await expect(selector.locator(`option[value="${child.id}"]`)).toHaveText(
+    child.title + ' (archived)',
+  );
+  await selector.selectOption(child.id);
+  await expect(page.getByRole('heading', { name: child.title })).toBeVisible();
+  await expect(page.getByRole('button', { name: '+ Day' })).toBeDisabled();
+});
