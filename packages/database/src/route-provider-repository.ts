@@ -20,6 +20,7 @@ export type RouteInput = {
 export type RouteCandidate = {
   provider: string;
   profile: string;
+  waypoints?: Position[];
   geometry: RouteGeometry;
 };
 type Result = { status: 'missing' | 'stale' } | { status: 'ok'; id: string };
@@ -65,7 +66,17 @@ export async function routeInput(db: PostgresJsDatabase, id: string): Promise<Ro
 }
 
 async function lockEndpoints(db: PostgresJsDatabase, id: string) {
+  // Match the hierarchy/day/visit lock order used by timeline mutations.
   // Provider I/O is finished before taking any database locks.
+  await db.execute(sql`
+    SELECT pg_advisory_xact_lock_shared(20261105)
+  `);
+  await db.execute(sql`
+    SELECT d.id FROM trip_days d WHERE d.id IN (
+      SELECT v.trip_day_id FROM visits v JOIN legs l
+      ON v.id IN (l.from_visit_id, l.to_visit_id) WHERE l.id = ${id}
+    ) ORDER BY d.id FOR SHARE
+  `);
   await db.execute(sql`
     SELECT v.id FROM visits v JOIN legs l
     ON v.id IN (l.from_visit_id, l.to_visit_id)
@@ -91,7 +102,11 @@ export async function saveCandidate(
     if (!current || JSON.stringify(current) !== JSON.stringify(input)) {
       return { status: 'stale' };
     }
-    const parameters = { input, profile: candidate.profile };
+    const parameters = {
+      input,
+      profile: candidate.profile,
+      waypoints: candidate.waypoints ?? [],
+    };
     const [leg] = await tx.select().from(legs).where(eq(legs.id, input.legId));
     const [existing] = await tx
       .select({ id: routeProposals.id })

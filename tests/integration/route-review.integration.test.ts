@@ -15,6 +15,7 @@ import {
   places,
   routeProposals,
   routeVersions,
+  routeWaypoints,
   tripDays,
   trips,
   visits,
@@ -36,6 +37,13 @@ afterAll(async () => {
   for (const id of tripIds) {
     await db.delete(routeProposals).where(eq(routeProposals.tripId, id));
     await db.update(legs).set({ selectedRouteVersionId: null }).where(eq(legs.tripId, id));
+    const versions = await db
+      .select({ id: routeVersions.id })
+      .from(routeVersions)
+      .where(eq(routeVersions.tripId, id));
+    for (const version of versions) {
+      await db.delete(routeWaypoints).where(eq(routeWaypoints.routeVersionId, version.id));
+    }
     await db.delete(routeVersions).where(eq(routeVersions.tripId, id));
     await db.delete(legs).where(eq(legs.tripId, id));
     await db.delete(trips).where(eq(trips.id, id));
@@ -238,6 +246,20 @@ describe('Provider candidates', () => {
     expect(routes?.versions).toHaveLength(1);
     expect(routes?.versions[0].confidence).toBe('estimated');
     expect(routes?.selectedVersionId).toBe(routes?.versions[0].id);
+  });
+
+  it('records intermediate waypoints with the accepted version', async () => {
+    const f = await providerFixture();
+    const saved = await saveCandidate(db, f.input, { ...candidate, waypoints: [[0.2, 0.5]] });
+    if (saved.status !== 'ok') throw new Error('Expected proposal');
+    const accepted = await reviewCandidate(db, f.leg.id, saved.id, 'accept');
+    if (accepted.status !== 'ok') throw new Error('Expected accepted version');
+    const stored = await db
+      .select()
+      .from(routeWaypoints)
+      .where(eq(routeWaypoints.routeVersionId, accepted.id));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].location).toEqual([0.2, 0.5]);
   });
 
   it('rejects a proposal without creating a route version', async () => {

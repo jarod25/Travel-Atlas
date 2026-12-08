@@ -13,11 +13,14 @@ searches. CI uses a local synthetic HTTP provider for the browser tests; no real
 - Calculated geometry is estimated; distances are computed in PostGIS.
 - Pending proposals do not appear in Explore; preview is an editor-only dashed
   overlay. Leaving the editor preserves a pending proposal for later review.
+- Intermediate waypoints are optional, ordered longitude/latitude coordinates.
+  Recalculate through the network; acceptance preserves the constraints in
+  the selected route version. The map never invents a direct connection.
 - Acceptance uses transactional versioning and does not confirm movement,
   transport or historical geometry. Rejection creates no version.
 
 Provider availability and public-instance usage terms must be checked before
-enabling them. Live service checks, advanced geometry/waypoint editing and
+enabling them. Live service checks, advanced graphical geometry editing and
 group review are separate from the mocked CI checks.
 
 References: [Valhalla route API](https://valhalla.github.io/valhalla/api/route/api-reference/),

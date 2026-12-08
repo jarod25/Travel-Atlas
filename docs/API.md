@@ -100,7 +100,7 @@ new Unknown draft rather than guessing which journey was intended.
 `GET /api/v1/legs/:legId/routes` returns pending and reviewed proposals,
 saved versions, and the selected version ID. `POST /api/v1/legs/:legId/route-proposals`
 calculates from saved endpoints, with optional `railProfile` (`non_tgv` or
-`tgv_all`). Invalid or unsupported inputs return 422, disabled providers
+`tgv_all`) and up to 12 ordered `waypoints` ([longitude, latitude]). Invalid or unsupported inputs return 422, disabled providers
 503, and provider failure 502. A stale calculation returns 409.
 `POST /api/v1/legs/:legId/route-proposals/:proposalId/review` accepts an
 `action` of `accept` or `reject`; only a current proposal can change

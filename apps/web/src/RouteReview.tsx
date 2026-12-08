@@ -15,6 +15,7 @@ export function RouteReview({
 }) {
   const [routes, setRoutes] = useState<RouteList | null>(null);
   const [profile, setProfile] = useState('non_tgv');
+  const [waypointText, setWaypointText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -27,7 +28,14 @@ export function RouteReview({
     atlasApi
       .routes(leg.id)
       .then((value) => {
-        if (active) setRoutes(value);
+        if (!active) return;
+        setRoutes(value);
+        const pending = value.proposals.find((item) => item.status === 'pending');
+        if (pending?.parameters.profile === 'tgv_all') setProfile('tgv_all');
+        const waypoints = pending?.parameters.waypoints;
+        if (Array.isArray(waypoints)) {
+          setWaypointText(waypoints.map((point) => point.join(', ')).join('\n'));
+        }
       })
       .catch((cause: unknown) => {
         if (active) setError(String(cause));
@@ -54,6 +62,35 @@ export function RouteReview({
     }
   }
 
+  function calculate() {
+    const lines = waypointText
+      .split('\n')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const waypoints: [number, number][] = [];
+    for (const value of lines) {
+      const parts = value.split(',').map((part) => part.trim());
+      const [lon, lat] = parts.map(Number);
+      if (
+        parts.length !== 2 ||
+        parts.some((part) => !part) ||
+        !Number.isFinite(lon) ||
+        !Number.isFinite(lat) ||
+        Math.abs(lon) > 180 ||
+        Math.abs(lat) > 90
+      ) {
+        setError('Each waypoint must contain valid longitude, latitude coordinates.');
+        return;
+      }
+      waypoints.push([lon, lat]);
+    }
+    if (waypoints.length > 12) {
+      setError('Use at most 12 intermediate waypoints.');
+      return;
+    }
+    void run(() => atlasApi.calculateRoute(leg.id, profile, waypoints));
+  }
+
   return (
     <section className="route-review" aria-label="Route proposals">
       <h3>Route reconstruction</h3>
@@ -70,10 +107,23 @@ export function RouteReview({
           </select>
         </label>
       )}
-      <button
-        disabled={disabled || busy || !supported}
-        onClick={() => void run(() => atlasApi.calculateRoute(leg.id, profile))}
-      >
+      {supported && (
+        <details>
+          <summary>Edit intermediate waypoints</summary>
+          <label>
+            Via coordinates (longitude, latitude; one per line)
+            <textarea
+              value={waypointText}
+              disabled={disabled || busy}
+              onChange={(event) => setWaypointText(event.target.value)}
+              rows={3}
+              placeholder="7.123, 47.456"
+            />
+          </label>
+          <small>Recalculate to follow the network through these constraints.</small>
+        </details>
+      )}
+      <button disabled={disabled || busy || !supported} onClick={calculate}>
         Calculate route
       </button>
       {!supported && <p>Save a supported transport first. Other modes are not routed yet.</p>}
@@ -126,7 +176,15 @@ export function RouteReview({
                 Reject
               </button>
             </div>
-            <small>Review later by leaving this proposal pending.</small>
+            <button
+              disabled={busy}
+              onClick={() => {
+                setPreviewId(null);
+                onPreview(null);
+              }}
+            >
+              Review later (keep pending)
+            </button>
           </article>
         ))}
       <details>

@@ -79,16 +79,26 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
   }
 
   return {
-    async route(input: RouteInput, railProfile: RailProfile = 'non_tgv'): Promise<RouteCandidate> {
+    async route(
+      input: RouteInput,
+      railProfile: RailProfile = 'non_tgv',
+      waypoints: Position[] = [],
+    ): Promise<RouteCandidate> {
+      if (waypoints.length > 12 || !waypoints.every(position)) {
+        throw new ProviderError('Invalid intermediate coordinates', 422);
+      }
+      const locations = [input.from, ...waypoints, input.to];
+      const intermediate = waypoints.length ? { waypoints } : {};
       if (input.transportMode === 'train') {
         const params = new URLSearchParams({ profile: railProfile, points_encoded: 'false' });
-        for (const [lon, lat] of [input.from, input.to]) params.append('point', lat + ',' + lon);
+        for (const [lon, lat] of locations) params.append('point', lat + ',' + lon);
         const response = await json(config.rail, 'route', params);
         const path = Array.isArray(response.paths) ? object(response.paths[0]) : {};
         return {
           provider: 'openrailrouting',
           profile: railProfile,
           geometry: geometry(path.points),
+          ...intermediate,
         };
       }
       const costing = {
@@ -101,7 +111,7 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       if (!costing) throw new ProviderError('No network router for this transport', 422);
       const params = new URLSearchParams({
         json: JSON.stringify({
-          locations: [input.from, input.to].map(([lon, lat]) => ({ lon, lat })),
+          locations: locations.map(([lon, lat]) => ({ lon, lat })),
           costing,
           shape_format: 'geojson',
           units: 'kilometers',
@@ -119,6 +129,7 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       return {
         provider: 'valhalla',
         profile: costing,
+        ...intermediate,
         geometry:
           lines.length === 1
             ? { type: 'LineString', coordinates: lines[0] }

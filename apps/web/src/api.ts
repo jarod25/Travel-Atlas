@@ -122,8 +122,8 @@ function post<T>(path: string, payload: unknown) {
 }
 export const atlasApi = {
   routes: (id: string) => request<RouteList>(`/legs/${id}/routes`),
-  calculateRoute: (id: string, railProfile: string) =>
-    post<{ id: string }>(`/legs/${id}/route-proposals`, { railProfile }),
+  calculateRoute: (id: string, railProfile: string, waypoints: [number, number][] = []) =>
+    post<{ id: string }>(`/legs/${id}/route-proposals`, { railProfile, waypoints }),
   reviewRoute: (id: string, proposalId: string, action: 'accept' | 'reject') =>
     post<unknown>(`/legs/${id}/route-proposals/${proposalId}/review`, { action }),
   geocode: (query: string) =>

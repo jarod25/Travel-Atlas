@@ -42,6 +42,16 @@ describe('Geographic provider adapters', () => {
     });
   });
 
+  it('passes intermediate waypoints in travel order to the railway router', async () => {
+    const providers = createProviders(config, async (url) => {
+      const request = new URL(String(url));
+      expect(request.searchParams.getAll('point')).toEqual(['47,7', '47.2,7.5', '48,8']);
+      return Response.json({ paths: [{ points }] });
+    });
+    const result = await providers.route(input, 'tgv_all', [[7.5, 47.2]]);
+    expect(result.waypoints).toEqual([[7.5, 47.2]]);
+  });
+
   it('requests pedestrian geometry and preserves its intermediate coordinates', async () => {
     const providers = createProviders(config, async (url) => {
       const request = new URL(String(url));

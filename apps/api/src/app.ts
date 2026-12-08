@@ -904,7 +904,10 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       return result ?? reply.code(404).send({ error: 'Leg not found' });
     },
   );
-  app.post<{ Params: { legId: string }; Body: { railProfile?: RailProfile } }>(
+  app.post<{
+    Params: { legId: string };
+    Body: { railProfile?: RailProfile; waypoints?: [number, number][] };
+  }>(
     '/api/v1/legs/:legId/route-proposals',
     {
       schema: {
@@ -912,7 +915,19 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
         body: {
           type: 'object',
           additionalProperties: false,
-          properties: { railProfile: { type: 'string', enum: ['non_tgv', 'tgv_all'] } },
+          properties: {
+            railProfile: { type: 'string', enum: ['non_tgv', 'tgv_all'] },
+            waypoints: {
+              type: 'array',
+              maxItems: 12,
+              items: {
+                type: 'array',
+                minItems: 2,
+                maxItems: 2,
+                items: { type: 'number' },
+              },
+            },
+          },
         },
       },
     },
@@ -924,7 +939,11 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
           .send({ error: 'Save a transport and both endpoint coordinates first' });
       }
       try {
-        const candidate = await providers.route(input, request.body.railProfile);
+        const candidate = await providers.route(
+          input,
+          request.body.railProfile,
+          request.body.waypoints,
+        );
         const result = await store.saveCandidate(input, candidate);
         if (result.status !== 'ok') {
           return reply.code(409).send({ error: 'Route inputs changed during calculation; retry' });
