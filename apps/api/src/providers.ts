@@ -30,7 +30,12 @@ function position(value: unknown): value is Position {
 }
 
 function line(value: unknown): Position[] {
-  if (!Array.isArray(value) || value.length < 2 || value.length > 200000 || !value.every(position)) {
+  if (
+    !Array.isArray(value) ||
+    value.length < 2 ||
+    value.length > 200000 ||
+    !value.every(position)
+  ) {
     throw new ProviderError('Provider returned an invalid route geometry');
   }
   const points = value.map(([lon, lat]) => [lon, lat] as Position);
@@ -42,8 +47,14 @@ function line(value: unknown): Position[] {
 
 function geometry(value: unknown): RouteGeometry {
   const data = object(value);
-  if (data.type === 'LineString') return { type: 'LineString', coordinates: line(data.coordinates) };
-  if (data.type === 'MultiLineString' && Array.isArray(data.coordinates) && data.coordinates.length) {
+  if (data.type === 'LineString') {
+    return { type: 'LineString', coordinates: line(data.coordinates) };
+  }
+  if (
+    data.type === 'MultiLineString' &&
+    Array.isArray(data.coordinates) &&
+    data.coordinates.length
+  ) {
     return { type: 'MultiLineString', coordinates: data.coordinates.map(line) };
   }
   throw new ProviderError('Provider did not return a line geometry');
@@ -58,7 +69,7 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       const response = await fetcher(url, {
         signal: AbortSignal.timeout(20000),
         redirect: 'error',
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', 'X-Client-Id': 'Travel-Atlas' },
       });
       if (!response.ok) throw new Error('Provider HTTP error');
       return object(await response.json());
@@ -74,7 +85,11 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
         for (const [lon, lat] of [input.from, input.to]) params.append('point', lat + ',' + lon);
         const response = await json(config.rail, 'route', params);
         const path = Array.isArray(response.paths) ? object(response.paths[0]) : {};
-        return { provider: 'openrailrouting', profile: railProfile, geometry: geometry(path.points) };
+        return {
+          provider: 'openrailrouting',
+          profile: railProfile,
+          geometry: geometry(path.points),
+        };
       }
       const costing = {
         walking: 'pedestrian',

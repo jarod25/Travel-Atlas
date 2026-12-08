@@ -3,7 +3,7 @@
 External services are opt-in through API environment configuration (see
 apps/api/.env.example). The server sends only endpoint coordinates for
 explicit route calculations and the entered query for explicit geocoding
-searches. No network routing runs in CI.
+searches. CI uses a local synthetic HTTP provider for the browser tests; no real geographic requests are made.
 
 - Valhalla: walking, hiking, bicycle, car and taxi.
 - OpenRailRouting: conventional rail or explicitly selected TGV profile.

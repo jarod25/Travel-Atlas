@@ -919,7 +919,9 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
     async (request, reply) => {
       const input = await store.routeInput(request.params.legId);
       if (!input) {
-        return reply.code(422).send({ error: 'Save a transport and both endpoint coordinates first' });
+        return reply
+          .code(422)
+          .send({ error: 'Save a transport and both endpoint coordinates first' });
       }
       try {
         const candidate = await providers.route(input, request.body.railProfile);

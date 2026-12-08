@@ -48,13 +48,17 @@ describe('Geographic provider adapters', () => {
       expect(JSON.parse(request.searchParams.get('json') ?? '{}').costing).toBe('pedestrian');
       return Response.json({ trip: { legs: [{ shape: points.coordinates }] } });
     });
-    expect((await providers.route({ ...input, transportMode: 'walking' })).geometry).toEqual(points);
+    expect((await providers.route({ ...input, transportMode: 'walking' })).geometry).toEqual(
+      points,
+    );
   });
 
   it('does not invent a route when the provider fails or the mode is unsupported', async () => {
     const providers = createProviders(config, async () => new Response('', { status: 503 }));
     await expect(providers.route(input)).rejects.toThrow('unavailable');
-    await expect(providers.route({ ...input, transportMode: 'plane' })).rejects.toThrow('No network');
+    await expect(providers.route({ ...input, transportMode: 'plane' })).rejects.toThrow(
+      'No network',
+    );
   });
 
   it('returns explicit geocoding suggestions without confirming a visit', async () => {

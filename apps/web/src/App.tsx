@@ -663,12 +663,18 @@ export function App() {
     [features, tripId, trips, view, filterFrom, filterTo, filterMode, filterConfidence],
   );
 
-  useEffect(() => setRoutePreview(null), [selectedLegId, selectedLeg?.revision, tripId, dayId, view]);
+  useEffect(
+    () => setRoutePreview(null),
+    [selectedLegId, selectedLeg?.revision, tripId, dayId, view],
+  );
   const activePreview =
     view === 'editor' && routePreview?.properties.legId === selectedLegId ? routePreview : null;
   const editorFeatures = activePreview
     ? { ...displayed, features: [...displayed.features, activePreview] }
     : displayed;
+  const mapFocusKey = [tripId, dayId, selectedVisitId, selectedLegId, Boolean(activePreview)].join(
+    ':',
+  );
 
   const focusFeatures = useMemo(() => {
     if (activePreview) return { type: 'FeatureCollection' as const, features: [activePreview] };
@@ -2047,7 +2053,7 @@ export function App() {
                     label="Map of selected trip and its saved geometry"
                     onSelect={selectEditorMapFeature}
                     fitData={focusFeatures}
-                    focusKey={`${tripId ?? ''}:${dayId ?? ''}:${selectedVisitId ?? ''}:${selectedLegId ?? ''}:${Boolean(activePreview)}`}
+                    focusKey={mapFocusKey}
                   />
                   {selectedLeg && (
                     <div className="details-panel leg-details">

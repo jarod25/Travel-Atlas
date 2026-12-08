@@ -259,10 +259,7 @@ describe('Provider candidates', () => {
     const f = await providerFixture();
     const saved = await saveCandidate(db, f.input, candidate);
     if (saved.status !== 'ok') throw new Error('Expected proposal');
-    await db
-      .update(places)
-      .set({ location: [0.1, 0.1] })
-      .where(eq(places.id, f.endpoints[0].id));
+    await db.update(places).set({ location: [0.1, 0.1] }).where(eq(places.id, f.endpoints[0].id));
     expect(await saveCandidate(db, f.input, candidate)).toEqual({ status: 'stale' });
     expect(await reviewCandidate(db, f.leg.id, saved.id, 'accept')).toEqual({ status: 'stale' });
     expect((await listRoutes(db, f.leg.id))?.proposals[0].status).toBe('invalidated');
