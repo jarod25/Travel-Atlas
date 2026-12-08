@@ -1,0 +1,145 @@
+import type { Position, RouteCandidate, RouteGeometry, RouteInput } from '@travel-atlas/database';
+
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly status: 422 | 502 | 503 = 502,
+  ) {
+    super(message);
+  }
+}
+
+type ProviderConfig = { valhalla: string; rail: string; photon: string };
+export type RailProfile = 'non_tgv' | 'tgv_all';
+
+function object(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
+function position(value: unknown): value is Position {
+  return (
+    Array.isArray(value) &&
+    value.length >= 2 &&
+    typeof value[0] === 'number' &&
+    Number.isFinite(value[0]) &&
+    Math.abs(value[0]) <= 180 &&
+    typeof value[1] === 'number' &&
+    Number.isFinite(value[1]) &&
+    Math.abs(value[1]) <= 90
+  );
+}
+
+function line(value: unknown): Position[] {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 200000 || !value.every(position)) {
+    throw new ProviderError('Provider returned an invalid route geometry');
+  }
+  const points = value.map(([lon, lat]) => [lon, lat] as Position);
+  if (!points.some((point) => point[0] !== points[0][0] || point[1] !== points[0][1])) {
+    throw new ProviderError('Provider returned a route with no length');
+  }
+  return points;
+}
+
+function geometry(value: unknown): RouteGeometry {
+  const data = object(value);
+  if (data.type === 'LineString') return { type: 'LineString', coordinates: line(data.coordinates) };
+  if (data.type === 'MultiLineString' && Array.isArray(data.coordinates) && data.coordinates.length) {
+    return { type: 'MultiLineString', coordinates: data.coordinates.map(line) };
+  }
+  throw new ProviderError('Provider did not return a line geometry');
+}
+
+export function createProviders(config: ProviderConfig, fetcher: typeof fetch = fetch) {
+  async function json(base: string, path: string, params: URLSearchParams) {
+    if (!base) throw new ProviderError('This geographic provider is not configured', 503);
+    try {
+      const url = new URL(path, base.endsWith('/') ? base : base + '/');
+      url.search = params.toString();
+      const response = await fetcher(url, {
+        signal: AbortSignal.timeout(20000),
+        redirect: 'error',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('Provider HTTP error');
+      return object(await response.json());
+    } catch {
+      throw new ProviderError('Geographic provider unavailable or no route found');
+    }
+  }
+
+  return {
+    async route(input: RouteInput, railProfile: RailProfile = 'non_tgv'): Promise<RouteCandidate> {
+      if (input.transportMode === 'train') {
+        const params = new URLSearchParams({ profile: railProfile, points_encoded: 'false' });
+        for (const [lon, lat] of [input.from, input.to]) params.append('point', lat + ',' + lon);
+        const response = await json(config.rail, 'route', params);
+        const path = Array.isArray(response.paths) ? object(response.paths[0]) : {};
+        return { provider: 'openrailrouting', profile: railProfile, geometry: geometry(path.points) };
+      }
+      const costing = {
+        walking: 'pedestrian',
+        hiking: 'pedestrian',
+        cycling: 'bicycle',
+        car: 'auto',
+        taxi: 'taxi',
+      }[input.transportMode as 'walking' | 'hiking' | 'cycling' | 'car' | 'taxi'];
+      if (!costing) throw new ProviderError('No network router for this transport', 422);
+      const params = new URLSearchParams({
+        json: JSON.stringify({
+          locations: [input.from, input.to].map(([lon, lat]) => ({ lon, lat })),
+          costing,
+          shape_format: 'geojson',
+          units: 'kilometers',
+        }),
+      });
+      const response = await json(config.valhalla, 'route', params);
+      const trip = object(response.trip);
+      if (!Array.isArray(trip.legs) || !trip.legs.length) {
+        throw new ProviderError('Provider did not return a route');
+      }
+      const lines = trip.legs.map((leg) => {
+        const shape = object(leg).shape;
+        return Array.isArray(shape) ? line(shape) : line(object(shape).coordinates);
+      });
+      return {
+        provider: 'valhalla',
+        profile: costing,
+        geometry:
+          lines.length === 1
+            ? { type: 'LineString', coordinates: lines[0] }
+            : { type: 'MultiLineString', coordinates: lines },
+      };
+    },
+    async search(query: string) {
+      const response = await json(
+        config.photon,
+        'api/',
+        new URLSearchParams({ q: query, limit: '5' }),
+      );
+      if (!Array.isArray(response.features)) throw new ProviderError('Invalid geocoder response');
+      return response.features.slice(0, 5).flatMap((feature) => {
+        const item = object(feature);
+        const geo = object(item.geometry);
+        const properties = object(item.properties);
+        if (geo.type !== 'Point' || !position(geo.coordinates)) return [];
+        const name = properties.name;
+        if (typeof name !== 'string' || !name.trim()) return [];
+        const label = [name, properties.city, properties.state, properties.country]
+          .filter((part): part is string => typeof part === 'string' && Boolean(part.trim()))
+          .filter((part, index, all) => all.indexOf(part) === index)
+          .join(', ');
+        const [lon, lat] = geo.coordinates;
+        return [{ name, label, coordinates: [lon, lat] as Position, provider: 'photon' }];
+      });
+    },
+  };
+}
+
+export type Providers = ReturnType<typeof createProviders>;
+export function configuredProviders() {
+  return createProviders({
+    valhalla: process.env.VALHALLA_URL ?? '',
+    rail: process.env.OPENRAILROUTING_URL ?? '',
+    photon: process.env.PHOTON_URL ?? '',
+  });
+}

@@ -21,7 +21,23 @@ import { legs, places, tripDays, trips, visits } from './schema.js';
 import { updateLegWithRevision } from './leg-repository.js';
 import type { LegChanges, LegUpdateResult } from './leg-repository.js';
 
+import {
+  listRoutes,
+  reviewCandidate,
+  routeInput,
+  saveCandidate,
+} from './route-provider-repository.js';
+import type { RouteCandidate, RouteInput } from './route-provider-repository.js';
+
 export interface AtlasStore {
+  routeInput(id: string): ReturnType<typeof routeInput>;
+  listRoutes(id: string): ReturnType<typeof listRoutes>;
+  saveCandidate(input: RouteInput, candidate: RouteCandidate): ReturnType<typeof saveCandidate>;
+  reviewCandidate(
+    id: string,
+    proposalId: string,
+    action: 'accept' | 'reject',
+  ): ReturnType<typeof reviewCandidate>;
   listTrips(includeArchived?: boolean): Promise<unknown>;
   createTrip(title: string, parentTripId?: string | null): Promise<unknown | null>;
   getTrip(tripId: string): Promise<unknown | null>;
@@ -100,6 +116,10 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
   const db = drizzle(client);
 
   return {
+    routeInput: (id) => routeInput(db, id),
+    listRoutes: (id) => listRoutes(db, id),
+    saveCandidate: (input, candidate) => saveCandidate(db, input, candidate),
+    reviewCandidate: (id, proposalId, action) => reviewCandidate(db, id, proposalId, action),
     listTrips: async (includeArchived = false) => {
       // Aggregate activity without mutating the parent Trip from child-table
       // triggers, which could otherwise upgrade shared locks and deadlock.

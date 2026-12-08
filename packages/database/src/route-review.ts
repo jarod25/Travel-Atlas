@@ -82,7 +82,10 @@ export async function acceptRouteProposal(
       })
       .returning();
 
-    await tx.update(legs).set({ selectedRouteVersionId: version.id }).where(eq(legs.id, leg.id));
+    await tx
+      .update(legs)
+      .set({ selectedRouteVersionId: version.id, revision: leg.revision + 1 })
+      .where(eq(legs.id, leg.id));
     await tx
       .update(routeProposals)
       .set({

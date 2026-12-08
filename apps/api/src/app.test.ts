@@ -8,6 +8,10 @@ const visitId = '33333333-3333-4333-8333-333333333333';
 
 function stub(): AtlasStore {
   return {
+    routeInput: async () => null,
+    listRoutes: async () => null,
+    saveCandidate: async () => ({ status: 'stale' }),
+    reviewCandidate: async () => ({ status: 'missing' }),
     listTrips: async () => [{ id: tripId, title: 'Synthetic' }],
     createTrip: async (title: string) => ({ id: tripId, title }),
     editTrip: async (id: string, revision: number) => ({

@@ -28,3 +28,9 @@ export { connectTrips, disconnectTrips } from './cross-trip-connection.js';
 export type { CrossTripResult } from './cross-trip-connection.js';
 export { setDayArchivedWithRevision } from './day-archive.js';
 export type { DayArchiveResult } from './day-archive.js';
+export type {
+  Position,
+  RouteGeometry,
+  RouteInput,
+  RouteCandidate,
+} from './route-provider-repository.js';

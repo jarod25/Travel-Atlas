@@ -17,7 +17,10 @@ const dayParams = {
   additionalProperties: false,
 } as const;
 
-export function buildApp(store?: AtlasStore) {
+import { configuredProviders, ProviderError } from './providers.js';
+import type { Providers, RailProfile } from './providers.js';
+
+export function buildApp(store?: AtlasStore, providers: Providers = configuredProviders()) {
   const app = Fastify({ logger: false });
   app.get('/health', async () => ({ status: 'ok' }));
 
@@ -886,6 +889,108 @@ export function buildApp(store?: AtlasStore) {
       if (result.status !== 'disconnected')
         return reply.code(409).send({ error: 'Unexpected disconnection status' });
       return reply.header('ETag', `"${result.leg.revision}"`).send(result);
+    },
+  );
+  const legParams = {
+    type: 'object',
+    required: ['legId'],
+    properties: { legId: uuid },
+  } as const;
+  app.get<{ Params: { legId: string } }>(
+    '/api/v1/legs/:legId/routes',
+    { schema: { params: legParams } },
+    async (request, reply) => {
+      const result = await store.listRoutes(request.params.legId);
+      return result ?? reply.code(404).send({ error: 'Leg not found' });
+    },
+  );
+  app.post<{ Params: { legId: string }; Body: { railProfile?: RailProfile } }>(
+    '/api/v1/legs/:legId/route-proposals',
+    {
+      schema: {
+        params: legParams,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { railProfile: { type: 'string', enum: ['non_tgv', 'tgv_all'] } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const input = await store.routeInput(request.params.legId);
+      if (!input) {
+        return reply.code(422).send({ error: 'Save a transport and both endpoint coordinates first' });
+      }
+      try {
+        const candidate = await providers.route(input, request.body.railProfile);
+        const result = await store.saveCandidate(input, candidate);
+        if (result.status !== 'ok') {
+          return reply.code(409).send({ error: 'Route inputs changed during calculation; retry' });
+        }
+        return reply.send(result);
+      } catch (error) {
+        if (error instanceof ProviderError) {
+          return reply.code(error.status).send({ error: error.message });
+        }
+        throw error;
+      }
+    },
+  );
+  app.post<{
+    Params: { legId: string; proposalId: string };
+    Body: { action: 'accept' | 'reject' };
+  }>(
+    '/api/v1/legs/:legId/route-proposals/:proposalId/review',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['legId', 'proposalId'],
+          properties: { legId: uuid, proposalId: uuid },
+        },
+        body: {
+          type: 'object',
+          required: ['action'],
+          additionalProperties: false,
+          properties: { action: { type: 'string', enum: ['accept', 'reject'] } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const result = await store.reviewCandidate(
+        request.params.legId,
+        request.params.proposalId,
+        request.body.action,
+      );
+      if (result.status === 'missing') return reply.code(404).send({ error: 'Proposal not found' });
+      if (result.status === 'stale') {
+        return reply.code(409).send({ error: 'Proposal is no longer current; reload' });
+      }
+      return result;
+    },
+  );
+  app.get<{ Querystring: { q: string } }>(
+    '/api/v1/providers/geocode',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          required: ['q'],
+          properties: { q: { type: 'string', minLength: 3, maxLength: 200 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const query = request.query.q.trim();
+      if (query.length < 3) return reply.code(400).send({ error: 'Enter at least 3 characters' });
+      try {
+        return await providers.search(query);
+      } catch (error) {
+        if (error instanceof ProviderError) {
+          return reply.code(error.status).send({ error: error.message });
+        }
+        throw error;
+      }
     },
   );
   app.get('/api/v1/explore/geojson', async () => store.getExplore());

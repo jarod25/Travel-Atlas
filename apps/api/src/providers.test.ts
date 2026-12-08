@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import type { RouteInput } from '@travel-atlas/database';
+import { createProviders } from './providers.js';
+
+const input: RouteInput = {
+  legId: 'synthetic',
+  fromVisitId: 'a',
+  toVisitId: 'b',
+  fromPlaceId: 'a',
+  toPlaceId: 'b',
+  from: [7, 47],
+  to: [8, 48],
+  transportMode: 'train',
+};
+const config = {
+  rail: 'https://rail.invalid/',
+  valhalla: 'https://valhalla.invalid/',
+  photon: 'https://photon.invalid/',
+};
+const points = {
+  type: 'LineString',
+  coordinates: [
+    [7, 47],
+    [7.5, 47.2],
+    [8, 48],
+  ],
+};
+
+describe('Geographic provider adapters', () => {
+  it('requests the selected railway profile and latitude/longitude query points', async () => {
+    const providers = createProviders(config, async (url) => {
+      const request = new URL(String(url));
+      expect(request.pathname).toBe('/route');
+      expect(request.searchParams.get('profile')).toBe('tgv_all');
+      expect(request.searchParams.getAll('point')).toEqual(['47,7', '48,8']);
+      return Response.json({ paths: [{ points }] });
+    });
+    expect(await providers.route(input, 'tgv_all')).toEqual({
+      provider: 'openrailrouting',
+      profile: 'tgv_all',
+      geometry: points,
+    });
+  });
+
+  it('requests pedestrian geometry and preserves its intermediate coordinates', async () => {
+    const providers = createProviders(config, async (url) => {
+      const request = new URL(String(url));
+      expect(JSON.parse(request.searchParams.get('json') ?? '{}').costing).toBe('pedestrian');
+      return Response.json({ trip: { legs: [{ shape: points.coordinates }] } });
+    });
+    expect((await providers.route({ ...input, transportMode: 'walking' })).geometry).toEqual(points);
+  });
+
+  it('does not invent a route when the provider fails or the mode is unsupported', async () => {
+    const providers = createProviders(config, async () => new Response('', { status: 503 }));
+    await expect(providers.route(input)).rejects.toThrow('unavailable');
+    await expect(providers.route({ ...input, transportMode: 'plane' })).rejects.toThrow('No network');
+  });
+
+  it('returns explicit geocoding suggestions without confirming a visit', async () => {
+    const providers = createProviders(config, async () =>
+      Response.json({
+        features: [
+          {
+            geometry: { type: 'Point', coordinates: [7, 47] },
+            properties: { name: 'Synthetic station', city: 'Synthetic city' },
+          },
+        ],
+      }),
+    );
+    expect(await providers.search('station')).toEqual([
+      {
+        name: 'Synthetic station',
+        label: 'Synthetic station, Synthetic city',
+        coordinates: [7, 47],
+        provider: 'photon',
+      },
+    ]);
+  });
+});
