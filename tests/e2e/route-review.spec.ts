@@ -68,6 +68,26 @@ test('A pending railway proposal survives reload and becomes one estimated route
   expect(accepted.versions).toHaveLength(1);
   expect(accepted.versions[0].confidence).toBe('estimated');
   expect(accepted.selectedVersionId).toBe(accepted.versions[0].id);
+
+  // A fresh editor must preserve the profile and waypoints of the accepted version.
+  await page.reload();
+  await openLeg();
+  await expect(page.getByLabel('Railway profile')).toHaveValue('tgv_all');
+  await page.getByText('Edit intermediate waypoints').click();
+  await expect(page.getByLabel('Via coordinates', { exact: false })).toHaveValue('7.3, 47.7');
+
+  // A failed recalculation must not remove an accepted version or invent a route.
+  await page.getByLabel('Railway profile').selectOption('non_tgv');
+  await page.getByRole('button', { name: 'Calculate route' }).click();
+  await expect(page.getByText('Geographic provider HTTP 503')).toBeVisible();
+  expect((await getRoutes()).selectedVersionId).toBe(accepted.selectedVersionId);
+
+  // An unsaved mode must not be used to calculate a different saved mode.
+  await page.getByLabel('Transport mode', { exact: true }).selectOption('walking');
+  await expect(page.getByRole('button', { name: 'Calculate route' })).toBeDisabled();
+  await expect(
+    page.getByText('Save Leg changes before calculating or reviewing routes.'),
+  ).toBeVisible();
 });
 
 test('External Place lookup is explicit and reuses the same provider identity', async ({

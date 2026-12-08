@@ -80,7 +80,11 @@ export interface RouteItem {
 }
 export interface RouteList {
   selectedVersionId: string | null;
-  proposals: (RouteItem & { status: string; parameters: Record<string, unknown> })[];
+  proposals: (RouteItem & {
+    status: string;
+    parameters: Record<string, unknown>;
+    acceptedRouteVersionId: string | null;
+  })[];
   versions: (RouteItem & { versionNumber: number; confidence: string; origin: string })[];
 }
 export interface GeocodeResult {

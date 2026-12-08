@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { atlasApi } from './api';
 import type { LegRow, RouteList, Feature } from './api';
 
 export function RouteReview({
   leg,
   disabled,
+  unsaved,
   onPreview,
   onSaved,
 }: {
   leg: LegRow;
   disabled: boolean;
+  unsaved: boolean;
   onPreview: (feature: Feature | null) => void;
   onSaved: () => Promise<void>;
 }) {
   const [routes, setRoutes] = useState<RouteList | null>(null);
+  const mounted = useRef(false);
+  const blocked = disabled || unsaved;
+  const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState('non_tgv');
   const [waypointText, setWaypointText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,44 +30,60 @@ export function RouteReview({
 
   useEffect(() => {
     let active = true;
+    mounted.current = true;
     atlasApi
       .routes(leg.id)
       .then((value) => {
         if (!active) return;
         setRoutes(value);
-        const pending = value.proposals.find((item) => item.status === 'pending');
-        if (pending?.parameters.profile === 'tgv_all') setProfile('tgv_all');
-        const waypoints = pending?.parameters.waypoints;
+        const source =
+          value.proposals.find((item) => item.status === 'pending') ??
+          value.proposals.find(
+            (item) =>
+              value.selectedVersionId !== null &&
+              item.acceptedRouteVersionId === value.selectedVersionId,
+          );
+        if (source?.parameters.profile === 'tgv_all') setProfile('tgv_all');
+        const waypoints = source?.parameters.waypoints;
         if (Array.isArray(waypoints)) {
           setWaypointText(waypoints.map((point) => point.join(', ')).join('\n'));
         }
       })
       .catch((cause: unknown) => {
         if (active) setError(String(cause));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
+      mounted.current = false;
     };
     // A saved edit can invalidate a candidate.
   }, [leg.id, leg.revision]);
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, refreshTimeline = false) {
+    if (blocked || busy || loading) return;
     setBusy(true);
     setError('');
     try {
       await action();
-      setRoutes(await atlasApi.routes(leg.id));
+      const updated = await atlasApi.routes(leg.id);
+      if (!mounted.current) return;
+      setRoutes(updated);
       setPreviewId(null);
       onPreview(null);
-      await onSaved();
+      if (refreshTimeline) await onSaved();
     } catch (cause) {
+      if (!mounted.current) return;
       setError(cause instanceof Error ? cause.message : 'Route operation failed');
-      // A failed review can mean the server invalidated a stale proposal.
-      setRoutes(await atlasApi.routes(leg.id).catch(() => null));
+      const updated = await atlasApi.routes(leg.id).catch(() => null);
+      if (!mounted.current) return;
+      setRoutes(updated);
       setPreviewId(null);
       onPreview(null);
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -107,7 +128,7 @@ export function RouteReview({
           Railway profile
           <select
             value={profile}
-            disabled={disabled || busy}
+            disabled={blocked || busy || loading}
             onChange={(event) => setProfile(event.target.value)}
           >
             <option value="non_tgv">Conventional railway</option>
@@ -122,7 +143,7 @@ export function RouteReview({
             Via coordinates (longitude, latitude; one per line)
             <textarea
               value={waypointText}
-              disabled={disabled || busy}
+              disabled={blocked || busy || loading}
               onChange={(event) => setWaypointText(event.target.value)}
               rows={3}
               placeholder="7.123, 47.456"
@@ -131,13 +152,14 @@ export function RouteReview({
           <small>Recalculate to follow the network through these constraints.</small>
         </details>
       )}
-      <button disabled={disabled || busy || !supported} onClick={calculate}>
+      <button disabled={blocked || busy || loading || !supported} onClick={calculate}>
         Calculate route
       </button>
       {!supported && <p>Save a supported transport first. Other modes are not routed yet.</p>}
       {busy && <p role="status">Working on route…</p>}
       {error && <p role="alert">{error}</p>}
-      {!routes && !error && <p role="status">Loading route history…</p>}
+      {loading && <p role="status">Loading route history…</p>}
+      {unsaved && <p role="status">Save Leg changes before calculating or reviewing routes.</p>}
       {routes?.proposals
         .filter((proposal) => proposal.status === 'pending')
         .map((proposal) => (
@@ -173,13 +195,15 @@ export function RouteReview({
                 {previewId === proposal.id ? 'Hide preview' : 'Preview on map'}
               </button>
               <button
-                disabled={disabled || busy}
-                onClick={() => void run(() => atlasApi.reviewRoute(leg.id, proposal.id, 'accept'))}
+                disabled={blocked || busy || loading}
+                onClick={() =>
+                  void run(() => atlasApi.reviewRoute(leg.id, proposal.id, 'accept'), true)
+                }
               >
                 Accept route
               </button>
               <button
-                disabled={disabled || busy}
+                disabled={blocked || busy || loading}
                 onClick={() => void run(() => atlasApi.reviewRoute(leg.id, proposal.id, 'reject'))}
               >
                 Reject

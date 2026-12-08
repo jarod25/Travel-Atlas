@@ -3,7 +3,7 @@ import type { Position, RouteCandidate, RouteGeometry, RouteInput } from '@trave
 export class ProviderError extends Error {
   constructor(
     message: string,
-    readonly status: 422 | 502 | 503 = 502,
+    readonly status: 422 | 502 | 503 | 504 = 502,
   ) {
     super(message);
   }
@@ -104,6 +104,9 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       return object(await response.json());
     } catch (cause) {
       if (cause instanceof ProviderError) throw cause;
+      if (cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError')) {
+        throw new ProviderError('Geographic provider request timed out', 504);
+      }
       throw new ProviderError('Geographic provider unavailable or no route found');
     }
   }
@@ -114,6 +117,9 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       railProfile: RailProfile = 'non_tgv',
       waypoints: Position[] = [],
     ): Promise<RouteCandidate> {
+      if (!position(input.from) || !position(input.to)) {
+        throw new ProviderError('Invalid saved endpoint coordinates', 422);
+      }
       if (waypoints.length > 12 || !waypoints.every(position)) {
         throw new ProviderError('Invalid intermediate coordinates', 422);
       }
@@ -157,6 +163,9 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       const trip = object(response.trip);
       if (!Array.isArray(trip.legs) || !trip.legs.length) {
         throw new ProviderError('Provider did not return a route');
+      }
+      if (trip.legs.length !== locations.length - 1) {
+        throw new ProviderError('Provider returned an incomplete route');
       }
       const lines = trip.legs.map((leg) => {
         const shape = object(leg).shape;
