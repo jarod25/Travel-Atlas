@@ -40,10 +40,13 @@ test('A pending railway proposal survives reload and becomes one estimated route
   const openLeg = async () => page.locator(`.leg-pill[data-leg-id="${leg.id}"]`).click();
   await openLeg();
   await page.getByLabel('Railway profile').selectOption('tgv_all');
+  await page.getByText('Edit intermediate waypoints').click();
+  await page.getByLabel('Via coordinates', { exact: false }).fill('7.3, 47.7');
   await page.getByRole('button', { name: 'Calculate route' }).click();
   await expect(page.getByText('Estimated proposal · openrailrouting')).toBeVisible();
   const pending = await getRoutes();
   expect(pending.proposals).toHaveLength(1);
+  expect(pending.proposals[0].parameters.waypoints).toEqual([[7.3, 47.7]]);
   expect(pending.versions).toHaveLength(0);
   const explore = await (await request.get('/api/v1/explore/geojson')).json();
   expect(
@@ -54,6 +57,9 @@ test('A pending railway proposal survives reload and becomes one estimated route
   await page.reload();
   await openLeg();
   await expect(page.getByText('Estimated proposal · openrailrouting')).toBeVisible();
+  await expect(page.getByLabel('Railway profile')).toHaveValue('tgv_all');
+  await page.getByText('Edit intermediate waypoints').click();
+  await expect(page.getByLabel('Via coordinates', { exact: false })).toHaveValue('7.3, 47.7');
   await page.getByRole('button', { name: 'Preview on map' }).click();
   await expect(page.getByRole('button', { name: 'Hide preview' })).toBeVisible();
   await page.getByRole('button', { name: 'Accept route' }).click();
@@ -62,4 +68,35 @@ test('A pending railway proposal survives reload and becomes one estimated route
   expect(accepted.versions).toHaveLength(1);
   expect(accepted.versions[0].confidence).toBe('estimated');
   expect(accepted.selectedVersionId).toBe(accepted.versions[0].id);
+});
+
+test('External Place lookup is explicit and reuses the same provider identity', async ({
+  request,
+}) => {
+  const response = await request.get('/api/v1/providers/geocode?q=synthetic');
+  expect(response.status()).toBe(200);
+  const [candidate] = await response.json();
+  expect(candidate.externalId).toBe('N:987654321');
+  const firstResponse = await request.post('/api/v1/places/geocoded', {
+    data: {
+      name: candidate.name,
+      coordinates: candidate.coordinates,
+      externalId: candidate.externalId,
+    },
+  });
+  expect(firstResponse.status()).toBe(201);
+  const first = await firstResponse.json();
+  expect(first.locationConfidence).toBe('estimated');
+  const secondResponse = await request.post('/api/v1/places/geocoded', {
+    data: {
+      name: 'Different synthetic name',
+      coordinates: [8, 48],
+      externalId: candidate.externalId,
+    },
+  });
+  expect(secondResponse.status()).toBe(201);
+  const second = await secondResponse.json();
+  expect(second.id).toBe(first.id);
+  expect(second.name).toBe(first.name);
+  expect(second.location).toEqual(first.location);
 });

@@ -8,7 +8,9 @@ searches. CI uses a local synthetic HTTP provider for the browser tests; no real
 - Valhalla: walking, hiking, bicycle, car and taxi.
 - OpenRailRouting: conventional rail or explicitly selected TGV profile.
 - Photon: explicit search candidates; accepting creates a reusable Place with
-  estimated coordinates, not a confirmed Visit.
+  estimated coordinates, not a confirmed Visit. When Photon supplies an OSM
+  identity, it is preserved as a Place external reference and reused without
+  overwriting existing user corrections.
 - Unsupported transport and missing endpoint coordinates produce an error.
 - Calculated geometry is estimated; distances are computed in PostGIS.
 - Pending proposals do not appear in Explore; preview is an editor-only dashed

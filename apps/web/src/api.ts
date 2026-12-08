@@ -88,6 +88,7 @@ export interface GeocodeResult {
   label: string;
   coordinates: [number, number];
   provider: string;
+  externalId: string | null;
 }
 export interface Feature {
   type: 'Feature';
@@ -174,6 +175,7 @@ export const atlasApi = {
     post<Place>('/places/geocoded', {
       name: candidate.name,
       coordinates: candidate.coordinates,
+      ...(candidate.externalId ? { externalId: candidate.externalId } : {}),
     }),
   updatePlace: (
     id: string,

@@ -17,7 +17,7 @@ import {
   restoreVisitToDay,
 } from './visit-repository.js';
 import type { VisitPlaceEditResult } from './visit-repository.js';
-import { legs, places, tripDays, trips, visits } from './schema.js';
+import { legs, placeExternalRefs, places, tripDays, trips, visits } from './schema.js';
 import { updateLegWithRevision } from './leg-repository.js';
 import type { LegChanges, LegUpdateResult } from './leg-repository.js';
 
@@ -65,7 +65,11 @@ export interface AtlasStore {
   getTimeline(tripId: string, dayId: string): Promise<unknown | null>;
   listPlaces(search: string): Promise<unknown[]>;
   createPlace(name: string): Promise<unknown>;
-  createGeocodedPlace?(name: string, coordinates: [number, number]): Promise<unknown>;
+  createGeocodedPlace?(
+    name: string,
+    coordinates: [number, number],
+    externalId?: string,
+  ): Promise<unknown>;
   updatePlace(
     id: string,
     expectedRevision: number,
@@ -423,13 +427,38 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
         }
         return { status: 'updated' as const, place: updated };
       }),
-    createGeocodedPlace: async (name, coordinates) => {
-      const [place] = await db
-        .insert(places)
-        .values({ name, location: coordinates, locationConfidence: 'estimated' })
-        .returning();
-      return place;
-    },
+    createGeocodedPlace: (name, coordinates, externalId) =>
+      db.transaction(async (tx) => {
+        if (externalId) {
+          await tx.execute(sql`
+            SELECT pg_advisory_xact_lock(hashtextextended(${'photon:' + externalId}, 0))
+          `);
+          const [existing] = await tx
+            .select({ place: places })
+            .from(placeExternalRefs)
+            .innerJoin(places, eq(placeExternalRefs.placeId, places.id))
+            .where(
+              and(
+                eq(placeExternalRefs.provider, 'photon'),
+                eq(placeExternalRefs.externalId, externalId),
+              ),
+            );
+          // Never overwrite user-corrected location or name.
+          if (existing) return existing.place;
+        }
+        const [place] = await tx
+          .insert(places)
+          .values({ name, location: coordinates, locationConfidence: 'estimated' })
+          .returning();
+        if (externalId) {
+          await tx.insert(placeExternalRefs).values({
+            placeId: place.id,
+            provider: 'photon',
+            externalId,
+          });
+        }
+        return place;
+      }),
     getLegEndpointCoordinates: async (legId) => {
       const [row] = await db.execute(sql`
         SELECT

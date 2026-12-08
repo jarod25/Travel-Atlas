@@ -60,7 +60,7 @@ export function GeocodeSearch({
           <strong>{result.label}</strong>
           <small>{result.coordinates.join(', ')} · Estimated · Photon</small>
           <button disabled={disabled || busy} onClick={() => void save(result)}>
-            Create Place from suggestion
+            Use Place from suggestion
           </button>
         </article>
       ))}

@@ -982,3 +982,14 @@ select:disabled {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.route-review textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid #d0dce2;
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}

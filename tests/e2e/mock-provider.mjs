@@ -14,7 +14,12 @@ createServer((request, response) => {
         features: [
           {
             geometry: { type: 'Point', coordinates: [7, 47] },
-            properties: { name: 'Synthetic provider station', city: 'Synthetic city' },
+            properties: {
+              name: 'Synthetic provider station',
+              city: 'Synthetic city',
+              osm_type: 'N',
+              osm_id: 987654321,
+            },
           },
         ],
       }),

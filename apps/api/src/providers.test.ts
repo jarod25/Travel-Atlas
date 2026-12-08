@@ -77,7 +77,12 @@ describe('Geographic provider adapters', () => {
         features: [
           {
             geometry: { type: 'Point', coordinates: [7, 47] },
-            properties: { name: 'Synthetic station', city: 'Synthetic city' },
+            properties: {
+              name: 'Synthetic station',
+              city: 'Synthetic city',
+              osm_type: 'N',
+              osm_id: 123,
+            },
           },
         ],
       }),
@@ -88,6 +93,7 @@ describe('Geographic provider adapters', () => {
         label: 'Synthetic station, Synthetic city',
         coordinates: [7, 47],
         provider: 'photon',
+        externalId: 'N:123',
       },
     ]);
   });

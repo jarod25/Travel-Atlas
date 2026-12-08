@@ -155,7 +155,15 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
           .filter((part, index, all) => all.indexOf(part) === index)
           .join(', ');
         const [lon, lat] = geo.coordinates;
-        return [{ name, label, coordinates: [lon, lat] as Position, provider: 'photon' }];
+        const externalId =
+          typeof properties.osm_type === 'string' &&
+          /^[NWR]$/.test(properties.osm_type) &&
+          typeof properties.osm_id === 'number' &&
+          Number.isSafeInteger(properties.osm_id) &&
+          properties.osm_id > 0
+            ? properties.osm_type + ':' + properties.osm_id
+            : null;
+        return [{ name, label, coordinates: [lon, lat] as Position, provider: 'photon', externalId }];
       });
     },
   };
