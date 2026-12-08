@@ -19,6 +19,8 @@ import { emptyFeatures, visibleFeatures } from './map-data';
 import { describeLeg, describeLegTimes } from './leg-display';
 import { describeLegDuration } from './time-zones';
 import { resolveTripPeriod } from './trip-period';
+import { RouteReview } from './RouteReview';
+import { GeocodeSearch } from './GeocodeSearch';
 
 type View = 'explore' | 'trips' | 'editor';
 type MobilePanel = 'timeline' | 'map';
@@ -173,6 +175,7 @@ export function App() {
     return value === 'confirmed' || value === 'estimated' || value === 'unknown' ? value : 'all';
   });
   const [colorBy, setColorBy] = useState<ColorMode>('trip');
+  const [routePreview, setRoutePreview] = useState<Feature | null>(null);
   const [selectedMapItem, setSelectedMapItem] = useState<Feature['properties'] | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [lastEditorTripId, setLastEditorTripId] = useState(readLastEditorTrip);
@@ -660,7 +663,15 @@ export function App() {
     [features, tripId, trips, view, filterFrom, filterTo, filterMode, filterConfidence],
   );
 
+  useEffect(() => setRoutePreview(null), [selectedLegId, tripId, dayId]);
+  const activePreview =
+    view === 'editor' && routePreview?.properties.legId === selectedLegId ? routePreview : null;
+  const editorFeatures = activePreview
+    ? { ...displayed, features: [...displayed.features, activePreview] }
+    : displayed;
+
   const focusFeatures = useMemo(() => {
+    if (activePreview) return { type: 'FeatureCollection' as const, features: [activePreview] };
     if (view !== 'editor') return displayed;
     const bySelection = selectedVisitId
       ? displayed.features.filter((feature) => feature.properties.visitId === selectedVisitId)
@@ -675,7 +686,7 @@ export function App() {
       type: 'FeatureCollection' as const,
       features: hasMatchingSelection ? bySelection : byDay.length ? byDay : displayed.features,
     };
-  }, [displayed, view, dayId, selectedVisitId, selectedLegId]);
+  }, [displayed, view, dayId, selectedVisitId, selectedLegId, activePreview]);
 
   function openMapFeature(properties: Feature['properties']) {
     if (!properties.tripId) return;
@@ -1959,6 +1970,19 @@ export function App() {
                             <p className="muted">
                               Select a Place, create one, or record an unknown location.
                             </p>
+                            <GeocodeSearch
+                              key={placeQuery}
+                              query={placeQuery}
+                              disabled={pending || dayReadOnly}
+                              onCreated={(place) => {
+                                setPlaceQuery(place.name ?? '');
+                                setPlaceId(place.id);
+                                setPlaces((previous) => [
+                                  ...previous.filter((candidate) => candidate.id !== place.id),
+                                  place,
+                                ]);
+                              }}
+                            />
                           </>
                         )}
                         <details className="coordinate-editor">
@@ -2019,11 +2043,11 @@ export function App() {
                 </aside>
                 <section className={`editor-map mobile-${mobilePanel}`}>
                   <MapCanvas
-                    data={displayed}
+                    data={editorFeatures}
                     label="Map of selected trip and its saved geometry"
                     onSelect={selectEditorMapFeature}
                     fitData={focusFeatures}
-                    focusKey={`${tripId ?? ''}:${dayId ?? ''}:${selectedVisitId ?? ''}:${selectedLegId ?? ''}`}
+                    focusKey={`${tripId ?? ''}:${dayId ?? ''}:${selectedVisitId ?? ''}:${selectedLegId ?? ''}:${Boolean(activePreview)}`}
                   />
                   {selectedLeg && (
                     <div className="details-panel leg-details">
@@ -2263,6 +2287,21 @@ export function App() {
                       <button disabled={pending || dayReadOnly} onClick={() => void saveLeg()}>
                         Save Leg
                       </button>
+                      <RouteReview
+                        key={selectedLeg.id}
+                        leg={selectedLeg}
+                        disabled={pending || dayReadOnly}
+                        onPreview={setRoutePreview}
+                        onSaved={async () => {
+                          if (tripId && dayId) {
+                            await Promise.all([
+                              loadTimeline(tripId, dayId),
+                              loadExplore(),
+                              loadTrips(),
+                            ]);
+                          }
+                        }}
+                      />
                     </div>
                   )}
                   {selectedVisit && (

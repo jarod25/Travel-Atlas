@@ -993,6 +993,36 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       }
     },
   );
+  app.post<{ Body: { name: string; coordinates: [number, number] } }>(
+    '/api/v1/places/geocoded',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['name', 'coordinates'],
+          additionalProperties: false,
+          properties: {
+            name: nonblank,
+            coordinates: {
+              type: 'array',
+              minItems: 2,
+              maxItems: 2,
+              items: { type: 'number' },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const name = request.body.name.trim();
+      const [lon, lat] = request.body.coordinates;
+      if (!name || Math.abs(lon) > 180 || Math.abs(lat) > 90) {
+        return reply.code(400).send({ error: 'Invalid place coordinates or name' });
+      }
+      if (!store.createGeocodedPlace) return reply.code(503).send({ error: 'Not available' });
+      return reply.code(201).send(await store.createGeocodedPlace(name, [lon, lat]));
+    },
+  );
   app.get('/api/v1/explore/geojson', async () => store.getExplore());
   return app;
 }

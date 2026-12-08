@@ -65,6 +65,7 @@ export interface AtlasStore {
   getTimeline(tripId: string, dayId: string): Promise<unknown | null>;
   listPlaces(search: string): Promise<unknown[]>;
   createPlace(name: string): Promise<unknown>;
+  createGeocodedPlace?(name: string, coordinates: [number, number]): Promise<unknown>;
   updatePlace(
     id: string,
     expectedRevision: number,
@@ -422,6 +423,13 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
         }
         return { status: 'updated' as const, place: updated };
       }),
+    createGeocodedPlace: async (name, coordinates) => {
+      const [place] = await db
+        .insert(places)
+        .values({ name, location: coordinates, locationConfidence: 'estimated' })
+        .returning();
+      return place;
+    },
     getLegEndpointCoordinates: async (legId) => {
       const [row] = await db.execute(sql`
         SELECT

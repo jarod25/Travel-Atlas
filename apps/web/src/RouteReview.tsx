@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react';
+import { atlasApi } from './api';
+import type { LegRow, RouteList, Feature } from './api';
+
+export function RouteReview({
+  leg,
+  disabled,
+  onPreview,
+  onSaved,
+}: {
+  leg: LegRow;
+  disabled: boolean;
+  onPreview: (feature: Feature | null) => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [routes, setRoutes] = useState<RouteList | null>(null);
+  const [profile, setProfile] = useState('non_tgv');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const supported = ['walking', 'hiking', 'cycling', 'car', 'taxi', 'train'].includes(
+    leg.transportMode ?? '',
+  );
+
+  useEffect(() => {
+    let active = true;
+    atlasApi
+      .routes(leg.id)
+      .then((value) => {
+        if (active) setRoutes(value);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(String(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [leg.id, leg.revision]);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      setRoutes(await atlasApi.routes(leg.id));
+      setPreviewId(null);
+      onPreview(null);
+      await onSaved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Route operation failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="route-review" aria-label="Route proposals">
+      <h3>Route reconstruction</h3>
+      <p>
+        Calculated routes are estimates, not recorded GPS tracks. Saved endpoints are sent to the
+        configured provider only when you calculate.
+      </p>
+      {leg.transportMode === 'train' && (
+        <label>
+          Railway profile
+          <select value={profile} onChange={(event) => setProfile(event.target.value)}>
+            <option value="non_tgv">Conventional railway</option>
+            <option value="tgv_all">TGV / high-speed railway</option>
+          </select>
+        </label>
+      )}
+      <button
+        disabled={disabled || busy || !supported}
+        onClick={() => void run(() => atlasApi.calculateRoute(leg.id, profile))}
+      >
+        Calculate route
+      </button>
+      {!supported && <p>Save a supported transport first. Other modes are not routed yet.</p>}
+      {busy && <p role="status">Working on route…</p>}
+      {error && <p role="alert">{error}</p>}
+      {routes?.proposals
+        .filter((proposal) => proposal.status === 'pending')
+        .map((proposal) => (
+          <article key={proposal.id}>
+            <strong>Estimated proposal · {proposal.provider}</strong>
+            <p>
+              {proposal.distanceMeters == null
+                ? 'Distance unknown'
+                : (proposal.distanceMeters / 1000).toFixed(2) + ' km'}
+            </p>
+            <div className="route-actions">
+              <button
+                disabled={!proposal.geometry || busy}
+                onClick={() => {
+                  const show = previewId !== proposal.id;
+                  setPreviewId(show ? proposal.id : null);
+                  onPreview(
+                    show && proposal.geometry
+                      ? {
+                          type: 'Feature',
+                          geometry: proposal.geometry,
+                          properties: {
+                            kind: 'proposal',
+                            legId: leg.id,
+                            tripId: leg.tripId,
+                            confidence: 'estimated',
+                          },
+                        }
+                      : null,
+                  );
+                }}
+              >
+                {previewId === proposal.id ? 'Hide preview' : 'Preview on map'}
+              </button>
+              <button
+                disabled={disabled || busy}
+                onClick={() => void run(() => atlasApi.reviewRoute(leg.id, proposal.id, 'accept'))}
+              >
+                Accept route
+              </button>
+              <button
+                disabled={disabled || busy}
+                onClick={() => void run(() => atlasApi.reviewRoute(leg.id, proposal.id, 'reject'))}
+              >
+                Reject
+              </button>
+            </div>
+            <small>Review later by leaving this proposal pending.</small>
+          </article>
+        ))}
+      <details>
+        <summary>Saved route versions ({routes?.versions.length ?? 0})</summary>
+        {routes?.versions.map((version) => (
+          <p key={version.id}>
+            Version {version.versionNumber} · {version.confidence} · {version.provider ?? 'Manual'}
+            {version.id === routes.selectedVersionId ? ' · Selected' : ''}
+          </p>
+        ))}
+      </details>
+    </section>
+  );
+}

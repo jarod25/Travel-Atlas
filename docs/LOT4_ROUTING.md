@@ -1,0 +1,25 @@
+# Lot 4 — provider routing
+
+External services are opt-in through API environment configuration (see
+apps/api/.env.example). The server sends only endpoint coordinates for
+explicit route calculations and the entered query for explicit geocoding
+searches. No network routing runs in CI.
+
+- Valhalla: walking, hiking, bicycle, car and taxi.
+- OpenRailRouting: conventional rail or explicitly selected TGV profile.
+- Photon: explicit search candidates; accepting creates a reusable Place with
+  estimated coordinates, not a confirmed Visit.
+- Unsupported transport and missing endpoint coordinates produce an error.
+- Calculated geometry is estimated; distances are computed in PostGIS.
+- Pending proposals do not appear in Explore; preview is an editor-only dashed
+  overlay. Leaving the editor preserves a pending proposal for later review.
+- Acceptance uses transactional versioning and does not confirm movement,
+  transport or historical geometry. Rejection creates no version.
+
+Provider availability and public-instance usage terms must be checked before
+enabling them. Live service checks, advanced geometry/waypoint editing and
+group review are separate from the mocked CI checks.
+
+References: [Valhalla route API](https://valhalla.github.io/valhalla/api/route/api-reference/),
+[OpenRailRouting](https://github.com/geofabrik/OpenRailRouting),
+[Photon](https://github.com/komoot/photon).

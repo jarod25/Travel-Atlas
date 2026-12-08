@@ -1,0 +1,69 @@
+import { useState } from 'react';
+import { atlasApi } from './api';
+import type { GeocodeResult, Place } from './api';
+
+export function GeocodeSearch({
+  query,
+  disabled,
+  onCreated,
+}: {
+  query: string;
+  disabled: boolean;
+  onCreated: (place: Place) => void;
+}) {
+  const [results, setResults] = useState<GeocodeResult[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function search() {
+    setBusy(true);
+    setError('');
+    setResults([]);
+    setSearched(false);
+    try {
+      setResults(await atlasApi.geocode(query.trim()));
+      setSearched(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Search failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(result: GeocodeResult) {
+    setBusy(true);
+    setError('');
+    try {
+      const place = await atlasApi.addGeocodedPlace(result);
+      onCreated(place);
+      setResults([]);
+      setSearched(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Place creation failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="route-review" aria-label="External place search">
+      <p>Search Photon only when a saved Place does not match. Your query is sent externally.</p>
+      <button disabled={disabled || busy || query.trim().length < 3} onClick={() => void search()}>
+        Search external map
+      </button>
+      {busy && <p role="status">Working…</p>}
+      {error && <p role="alert">{error}</p>}
+      {searched && !results.length && <p>No matching external places.</p>}
+      {results.map((result, index) => (
+        <article key={index}>
+          <strong>{result.label}</strong>
+          <small>{result.coordinates.join(', ')} · Estimated · Photon</small>
+          <button disabled={disabled || busy} onClick={() => void save(result)}>
+            Create Place from suggestion
+          </button>
+        </article>
+      ))}
+    </section>
+  );
+}
