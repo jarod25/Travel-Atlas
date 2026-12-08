@@ -5,7 +5,14 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { acceptRouteProposal } from '../../packages/database/src/route-review';
 import {
+  listRoutes,
+  reviewCandidate,
+  routeInput,
+  saveCandidate,
+} from '../../packages/database/src/route-provider-repository';
+import {
   legs,
+  places,
   routeProposals,
   routeVersions,
   tripDays,
@@ -20,6 +27,7 @@ if (!url) {
 const client = postgres(url, { max: 5 });
 const db = drizzle(client);
 const tripIds: string[] = [];
+const placeIds: string[] = [];
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: 'packages/database/drizzle' });
@@ -32,6 +40,7 @@ afterAll(async () => {
     await db.delete(legs).where(eq(legs.tripId, id));
     await db.delete(trips).where(eq(trips.id, id));
   }
+  for (const id of placeIds) await db.delete(places).where(eq(places.id, id));
   await client.end();
 });
 
@@ -179,5 +188,84 @@ describe('Transactional route proposal review', () => {
       .from(routeProposals)
       .where(eq(routeProposals.id, candidate.id));
     expect(saved.status).toBe('pending');
+  });
+});
+
+describe('Provider candidates', () => {
+  async function providerFixture() {
+    const f = await fixture();
+    const endpoints = await db
+      .insert(places)
+      .values([
+        { name: 'Synthetic start', location: [0, 0] },
+        { name: 'Synthetic end', location: [0, 1] },
+      ])
+      .returning();
+    placeIds.push(...endpoints.map((place) => place.id));
+    await db
+      .update(visits)
+      .set({ placeId: endpoints[0].id })
+      .where(eq(visits.id, f.points[0].id));
+    await db
+      .update(visits)
+      .set({ placeId: endpoints[1].id })
+      .where(eq(visits.id, f.points[1].id));
+    const input = await routeInput(db, f.leg.id);
+    if (!input) throw new Error('Expected saved endpoints');
+    return { ...f, input, endpoints };
+  }
+
+  const candidate = {
+    provider: 'synthetic',
+    profile: 'tgv_all',
+    geometry: {
+      type: 'LineString' as const,
+      coordinates: [
+        [0, 0],
+        [0.2, 0.5],
+        [0, 1],
+      ] as [number, number][],
+    },
+  };
+
+  it('persists an idempotent pending proposal and accepts it into a single version', async () => {
+    const f = await providerFixture();
+    const first = await saveCandidate(db, f.input, candidate);
+    expect(first.status).toBe('ok');
+    if (first.status !== 'ok') throw new Error('Expected proposal');
+    expect(await saveCandidate(db, f.input, candidate)).toEqual(first);
+    const pending = await listRoutes(db, f.leg.id);
+    expect(pending?.proposals).toHaveLength(1);
+    expect(pending?.versions).toHaveLength(0);
+    const accepted = await reviewCandidate(db, f.leg.id, first.id, 'accept');
+    expect(accepted.status).toBe('ok');
+    expect(await reviewCandidate(db, f.leg.id, first.id, 'accept')).toEqual(accepted);
+    const routes = await listRoutes(db, f.leg.id);
+    expect(routes?.versions).toHaveLength(1);
+    expect(routes?.versions[0].confidence).toBe('estimated');
+    expect(routes?.selectedVersionId).toBe(routes?.versions[0].id);
+  });
+
+  it('rejects a proposal without creating a route version', async () => {
+    const f = await providerFixture();
+    const result = await saveCandidate(db, f.input, candidate);
+    if (result.status !== 'ok') throw new Error('Expected proposal');
+    expect(await reviewCandidate(db, f.leg.id, result.id, 'reject')).toEqual(result);
+    expect((await listRoutes(db, f.leg.id))?.versions).toHaveLength(0);
+    expect((await listRoutes(db, f.leg.id))?.proposals[0].status).toBe('rejected');
+  });
+
+  it('refuses late provider responses and invalidates stale pending geometry', async () => {
+    const f = await providerFixture();
+    const saved = await saveCandidate(db, f.input, candidate);
+    if (saved.status !== 'ok') throw new Error('Expected proposal');
+    await db
+      .update(places)
+      .set({ location: [0.1, 0.1] })
+      .where(eq(places.id, f.endpoints[0].id));
+    expect(await saveCandidate(db, f.input, candidate)).toEqual({ status: 'stale' });
+    expect(await reviewCandidate(db, f.leg.id, saved.id, 'accept')).toEqual({ status: 'stale' });
+    expect((await listRoutes(db, f.leg.id))?.proposals[0].status).toBe('invalidated');
+    expect((await listRoutes(db, f.leg.id))?.versions).toHaveLength(0);
   });
 });

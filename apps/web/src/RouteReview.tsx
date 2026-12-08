@@ -35,6 +35,7 @@ export function RouteReview({
     return () => {
       active = false;
     };
+    // A saved edit can invalidate a candidate.
   }, [leg.id, leg.revision]);
 
   async function run(action: () => Promise<unknown>) {

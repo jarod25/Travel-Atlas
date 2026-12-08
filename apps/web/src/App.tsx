@@ -663,7 +663,7 @@ export function App() {
     [features, tripId, trips, view, filterFrom, filterTo, filterMode, filterConfidence],
   );
 
-  useEffect(() => setRoutePreview(null), [selectedLegId, tripId, dayId]);
+  useEffect(() => setRoutePreview(null), [selectedLegId, selectedLeg?.revision, tripId, dayId, view]);
   const activePreview =
     view === 'editor' && routePreview?.properties.legId === selectedLegId ? routePreview : null;
   const editorFeatures = activePreview
@@ -2288,7 +2288,7 @@ export function App() {
                         Save Leg
                       </button>
                       <RouteReview
-                        key={selectedLeg.id}
+                        key={selectedLeg.id + ':' + selectedLeg.revision}
                         leg={selectedLeg}
                         disabled={pending || dayReadOnly}
                         onPreview={setRoutePreview}

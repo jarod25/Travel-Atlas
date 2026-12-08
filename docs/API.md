@@ -94,3 +94,19 @@ new Unknown draft rather than guessing which journey was intended.
 `GET /api/v1/legs/:legId/time-zone-suggestions` returns arrays of IANA candidates for both saved Place coordinates with provenance `recorded-place-coordinates` and `confirmed:false`. Coordinates are not sent to an external API; lookup uses the bundled `geo-tz` dataset.
 
 `PATCH /api/v1/legs/:legId` supports independent `departureTimePrecision`/`arrivalTimePrecision`, optional IANA zones, and local `departureRangeStart`/`departureRangeEnd` plus arrival equivalents. Server-side validation rejects malformed ranges and invalid zones. It does not turn local time into an automatically confirmed UTC instant.
+
+## Lot 4 provider routing
+
+`GET /api/v1/legs/:legId/routes` returns pending and reviewed proposals,
+saved versions, and the selected version ID. `POST /api/v1/legs/:legId/route-proposals`
+calculates from saved endpoints, with optional `railProfile` (`non_tgv` or
+`tgv_all`). Invalid or unsupported inputs return 422, disabled providers
+503, and provider failure 502. A stale calculation returns 409.
+`POST /api/v1/legs/:legId/route-proposals/:proposalId/review` accepts an
+`action` of `accept` or `reject`; only a current proposal can change
+the selected route. Repeated acceptance does not duplicate a version.
+
+`GET /api/v1/providers/geocode?q=...` returns estimated candidates from
+the configured Photon server, and `POST /api/v1/places/geocoded` explicitly
+saves a reusable Place with estimated coordinates. No Visit is created by
+that endpoint. See [LOT4_ROUTING.md](LOT4_ROUTING.md) for configuration.
