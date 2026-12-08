@@ -104,7 +104,10 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       return object(await response.json());
     } catch (cause) {
       if (cause instanceof ProviderError) throw cause;
-      if (cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError')) {
+      if (
+        cause instanceof Error &&
+        (cause.name === 'TimeoutError' || cause.name === 'AbortError')
+      ) {
         throw new ProviderError('Geographic provider request timed out', 504);
       }
       throw new ProviderError('Geographic provider unavailable or no route found');

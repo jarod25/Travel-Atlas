@@ -120,3 +120,28 @@ test('External Place lookup is explicit and reuses the same provider identity', 
   expect(second.name).toBe(first.name);
   expect(second.location).toEqual(first.location);
 });
+
+test('External Place search can create a Visit through the actual editor', async ({
+  page,
+  request,
+}) => {
+  const title = 'Synthetic geocode UI ' + Date.now();
+  const trip = await (await request.post('/api/v1/trips', { data: { title } })).json();
+  const day = await (
+    await request.post('/api/v1/trips/' + trip.id + '/days', { data: {} })
+  ).json();
+  await page.goto('/trips/' + trip.id + '?day=' + day.id);
+  await page.locator('#place-search').fill('synthetic provider');
+  await page.getByRole('button', { name: 'Search external map' }).click();
+  await expect(page.getByText('Synthetic provider station, Synthetic city')).toBeVisible();
+  await page.getByRole('button', { name: 'Use Place from suggestion' }).click();
+  await expect(page.getByRole('button', { name: '+ Add visit' })).toBeEnabled();
+  await page.getByRole('button', { name: '+ Add visit' }).click();
+  await expect(page.locator('.visit-row')).toContainText('Synthetic provider station');
+  const timeline = await (
+    await request.get('/api/v1/trips/' + trip.id + '/days/' + day.id + '/timeline')
+  ).json();
+  expect(timeline.visits).toHaveLength(1);
+  expect(timeline.visits[0].placeLocation).toEqual([7, 47]);
+  expect(timeline.legs).toHaveLength(0);
+});
