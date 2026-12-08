@@ -23,6 +23,20 @@ import { resolveTripPeriod } from './trip-period';
 type View = 'explore' | 'trips' | 'editor';
 type MobilePanel = 'timeline' | 'map';
 
+const lastEditorTripKey = 'travel-atlas:last-editor-trip';
+
+function isTripActive(trip: Trip): boolean {
+  return !trip.isArchived && !trip.archivedByParent;
+}
+
+function readLastEditorTrip(): string | null {
+  try {
+    return window.localStorage.getItem(lastEditorTripKey);
+  } catch {
+    return null;
+  }
+}
+
 function exploreParams() {
   return new URLSearchParams(window.location.search);
 }
@@ -161,6 +175,7 @@ export function App() {
   const [colorBy, setColorBy] = useState<ColorMode>('trip');
   const [selectedMapItem, setSelectedMapItem] = useState<Feature['properties'] | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
+  const [lastEditorTripId, setLastEditorTripId] = useState(readLastEditorTrip);
   const [tripId, setTripId] = useState<string | null>(() => readLocation().tripId);
   const [days, setDays] = useState<TripDay[]>([]);
   const [combinedDays, setCombinedDays] = useState<
@@ -439,6 +454,15 @@ export function App() {
     };
   }, [tripId, trips, days]);
   const selectedTrip = trips.find((trip) => trip.id === tripId);
+  useEffect(() => {
+    if (view !== 'editor' || !selectedTrip || !isTripActive(selectedTrip)) return;
+    setLastEditorTripId(selectedTrip.id);
+    try {
+      window.localStorage.setItem(lastEditorTripKey, selectedTrip.id);
+    } catch {
+      // Storage is optional; the URL remains authoritative.
+    }
+  }, [view, selectedTrip]);
   const relatedTrips = useMemo(() => {
     const byId = new Map(trips.map((trip) => [trip.id, trip]));
     const root = (id: string): string => {
@@ -452,7 +476,7 @@ export function App() {
     };
     return tripId
       ? trips.filter(
-          (trip) => trip.id !== tripId && !trip.isArchived && root(trip.id) === root(tripId),
+          (trip) => trip.id !== tripId && isTripActive(trip) && root(trip.id) === root(tripId),
         )
       : [];
   }, [tripId, trips]);
@@ -514,8 +538,12 @@ export function App() {
       active = false;
     };
   }, [tripId, followingDay?.id, followingDay?.revision, followingDay?.isArchived]);
-  const activeTrips = trips.filter((trip) => !trip.isArchived && !trip.archivedByParent);
+  const activeTrips = trips.filter(isTripActive);
   const recentTrips = activeTrips.slice(0, 3);
+  const lastEditorTrip = activeTrips.find((trip) => trip.id === lastEditorTripId);
+  const visibleSubtrips = trips.filter(
+    (trip) => trip.parentTripId === tripId && (showArchived || isTripActive(trip)),
+  );
   const displayedTrips = showArchived ? trips : activeTrips;
   const orderedTrips = useMemo(() => {
     const ordered: Array<{ trip: Trip; depth: number }> = [];
@@ -704,9 +732,11 @@ export function App() {
         title: 'Trip saved',
         message: changes.title
           ? 'Trip renamed successfully.'
-          : changes.isArchived
+          : changes.isArchived === true
             ? 'Trip archived.'
-            : 'Trip restored.',
+            : changes.isArchived === false
+              ? 'Trip restored.'
+              : 'Trip details updated.',
         color: 'teal',
       });
     });
@@ -820,7 +850,7 @@ export function App() {
     if (!tripId || !selectedDay || !followingDay) return;
     await execute(async () => {
       await atlasApi.connectDays(tripId, selectedDay.id, followingDay.id);
-      await Promise.all([loadTimeline(tripId, selectedDay.id), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, selectedDay.id), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Days connected',
         message: 'Travel Leg created.',
@@ -851,7 +881,7 @@ export function App() {
             connectionTargetTripId,
             connectionTargetDayId,
           );
-          await Promise.all([loadTimeline(tripId, selectedDay.id), loadExplore()]);
+          await Promise.all([loadTimeline(tripId, selectedDay.id), loadExplore(), loadTrips()]);
           notifications.show({
             title: 'Trips connected',
             message: 'Unknown draft Leg created or restored.',
@@ -869,7 +899,9 @@ export function App() {
       async () => {
         await execute(async () => {
           await atlasApi.disconnectTrips(leg.id, leg.revision);
-          if (tripId && dayId) await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+          if (tripId && dayId) {
+            await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
+          }
           setSelectedLegId(null);
         });
       },
@@ -896,7 +928,7 @@ export function App() {
         outgoingCrossDay.id,
         outgoingCrossDay.revision,
       );
-      await Promise.all([loadTimeline(tripId, selectedDay.id), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, selectedDay.id), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Days disconnected',
         message: 'Historical travel details remain saved.',
@@ -951,7 +983,7 @@ export function App() {
         placeConfidence,
       );
       setPlaces((previous) => previous.map((place) => (place.id === updated.id ? updated : place)));
-      await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Coordinates saved',
         message: 'Place updated.',
@@ -964,7 +996,7 @@ export function App() {
     if (!tripId || !dayId || selectedDay?.isArchived) return;
     await execute(async () => {
       await atlasApi.addVisit(tripId, dayId, placeId || null);
-      await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Visit added',
         message: 'Visit saved.',
@@ -980,7 +1012,7 @@ export function App() {
     [next[index], next[other]] = [next[other], next[index]];
     await execute(async () => {
       await atlasApi.reorder(tripId, dayId, next);
-      await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Visit order saved',
         message: 'Timeline updated.',
@@ -1033,7 +1065,7 @@ export function App() {
         arrivalRangeStart: arrivalPrecision === 'range' ? arrivalRangeStart : null,
         arrivalRangeEnd: arrivalPrecision === 'range' ? arrivalRangeEnd : null,
       });
-      await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Leg saved',
         message: 'Travel details updated.',
@@ -1060,7 +1092,7 @@ export function App() {
         selectedVisit.revision,
         visitPlaceId || null,
       );
-      await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Visit place saved',
         message: 'Visit updated.',
@@ -1073,7 +1105,7 @@ export function App() {
     if (!tripId || !dayId || selectedDay?.isArchived) return;
     await execute(async () => {
       await atlasApi.restoreVisit(tripId, dayId, visit.id);
-      await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Visit restored',
         message: 'Visit active again.',
@@ -1100,7 +1132,7 @@ export function App() {
     await execute(async () => {
       await atlasApi.archiveVisit(tripId, dayId, visit.id);
       setSelectedVisitId(null);
-      await Promise.all([loadTimeline(tripId, dayId), loadExplore()]);
+      await Promise.all([loadTimeline(tripId, dayId), loadExplore(), loadTrips()]);
       notifications.show({
         title: 'Visit archived',
         message: 'Visit history saved.',
@@ -1384,7 +1416,7 @@ export function App() {
                 key={trip.id}
                 style={{ marginLeft: Math.min(depth, 6) * 12 }}
               >
-                <span>{trip.isArchived ? 'ARCHIVED TRIP' : 'TRIP'}</span>
+                <span>{isTripActive(trip) ? 'TRIP' : 'ARCHIVED TRIP'}</span>
                 <strong>
                   {depth ? '↳ '.repeat(depth) : ''}
                   {trip.title}
@@ -1468,10 +1500,11 @@ export function App() {
             >
               <option value="">Select trip</option>
               {trips
-                .filter((trip) => showArchived || !trip.isArchived || trip.id === tripId)
+                .filter((trip) => showArchived || isTripActive(trip) || trip.id === tripId)
                 .map((trip) => (
                   <option value={trip.id} key={trip.id}>
                     {trip.title}
+                    {trip.isArchived || trip.archivedByParent ? ' (archived)' : ''}
                   </option>
                 ))}
             </select>
@@ -1487,6 +1520,14 @@ export function App() {
           {!tripId ? (
             <section className="recent-trips" aria-label="Recently modified trips">
               <h2>Recently modified trips</h2>
+              {lastEditorTrip && (
+                <button
+                  className="resume-trip"
+                  onClick={() => navigate('editor', lastEditorTrip.id)}
+                >
+                  Resume last opened trip: {lastEditorTrip.title}
+                </button>
+              )}
               {recentTrips.length > 0 ? (
                 <div className="recent-trip-grid">
                   {recentTrips.map((trip) => (
@@ -1502,20 +1543,20 @@ export function App() {
             </section>
           ) : (
             <>
-              {trips.some((candidate) => candidate.parentTripId === tripId) && (
+              {visibleSubtrips.length > 0 && (
                 <section className="recent-trips" aria-label="Subtrips of selected trip">
                   <h2>Subtrips</h2>
                   <div className="recent-trip-grid">
-                    {trips
-                      .filter(
-                        (candidate) => candidate.parentTripId === tripId && !candidate.isArchived,
-                      )
-                      .map((candidate) => (
-                        <button key={candidate.id} onClick={() => navigate('editor', candidate.id)}>
-                          <strong>{candidate.title}</strong>
-                          <span>Open subtrip timeline</span>
-                        </button>
-                      ))}
+                    {visibleSubtrips.map((candidate) => (
+                      <button key={candidate.id} onClick={() => navigate('editor', candidate.id)}>
+                        <strong>{candidate.title}</strong>
+                        <span>
+                          {candidate.isArchived || candidate.archivedByParent
+                            ? 'Archived subtrip'
+                            : 'Open subtrip timeline'}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </section>
               )}
@@ -1618,7 +1659,10 @@ export function App() {
                     value={dayDate}
                     onChange={(e) => setDayDate(e.target.value)}
                   />
-                  <button type="submit" disabled={pending || Boolean(selectedTrip?.isArchived)}>
+                  <button
+                    type="submit"
+                    disabled={pending || selectedTrip?.isArchived || selectedTrip?.archivedByParent}
+                  >
                     + Day
                   </button>
                 </form>
@@ -1636,7 +1680,10 @@ export function App() {
                   <button disabled={pending || dayReadOnly} onClick={() => void updateDayDate()}>
                     Save date
                   </button>
-                  <button disabled={pending} onClick={() => void toggleDayArchive()}>
+                  <button
+                    disabled={pending || selectedTrip?.isArchived || selectedTrip?.archivedByParent}
+                    onClick={() => void toggleDayArchive()}
+                  >
                     {selectedDay.isArchived ? 'Restore day' : 'Archive day'}
                   </button>
                 </div>
@@ -1647,32 +1694,29 @@ export function App() {
                   Historical Legs remain saved.
                 </p>
               )}
-              {selectedDay &&
-                !selectedDay.isArchived &&
-                followingDay &&
-                !followingDay.isArchived && (
-                  <div className="connect-day">
-                    <span>
-                      {outgoingCrossDay
-                        ? 'The selected day is connected to the next day.'
-                        : timeline?.visits.length && nextDayFirstVisit
-                          ? 'Suggested connection: last recorded Visit → first Visit of the next day. Review before creating.'
-                          : 'No complete candidate endpoints recorded; no connection is suggested.'}
-                    </span>
-                    {outgoingCrossDay ? (
-                      <button disabled={pending} onClick={() => void disconnectFromFollowingDay()}>
-                        Disconnect from next day
-                      </button>
-                    ) : (
-                      <button
-                        disabled={pending || !timeline?.visits.length || !nextDayFirstVisit}
-                        onClick={() => void connectToFollowingDay()}
-                      >
-                        Connect to next day
-                      </button>
-                    )}
-                  </div>
-                )}
+              {selectedDay && !dayReadOnly && followingDay && !followingDay.isArchived && (
+                <div className="connect-day">
+                  <span>
+                    {outgoingCrossDay
+                      ? 'The selected day is connected to the next day.'
+                      : timeline?.visits.length && nextDayFirstVisit
+                        ? 'Suggested connection: last recorded Visit → first Visit of the next day. Review before creating.'
+                        : 'No complete candidate endpoints recorded; no connection is suggested.'}
+                  </span>
+                  {outgoingCrossDay ? (
+                    <button disabled={pending} onClick={() => void disconnectFromFollowingDay()}>
+                      Disconnect from next day
+                    </button>
+                  ) : (
+                    <button
+                      disabled={pending || !timeline?.visits.length || !nextDayFirstVisit}
+                      onClick={() => void connectToFollowingDay()}
+                    >
+                      Connect to next day
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="mobile-tabs" aria-label="Editor panels">
                 <button
                   className={mobilePanel === 'timeline' ? 'selected' : ''}
@@ -1854,9 +1898,7 @@ export function App() {
                             <div className="visit-row" key={visit.id}>
                               <span>{visit.placeName ?? 'Unknown place'}</span>
                               <button
-                                disabled={
-                                  pending || selectedDay?.isArchived || selectedTrip?.isArchived
-                                }
+                                disabled={pending || dayReadOnly}
                                 onClick={() => void restoreArchivedVisit(visit)}
                               >
                                 Restore visit
@@ -2246,13 +2288,13 @@ export function App() {
                           value={visitPlaceQuery}
                           onChange={(event) => setVisitPlaceQuery(event.target.value)}
                           placeholder="Search existing Places"
-                          disabled={pending || selectedDay?.isArchived || selectedTrip?.isArchived}
+                          disabled={pending || dayReadOnly}
                         />
                         <select
                           aria-label="Place for selected visit"
                           value={visitPlaceId}
                           onChange={(event) => setVisitPlaceId(event.target.value)}
-                          disabled={pending || selectedDay?.isArchived || selectedTrip?.isArchived}
+                          disabled={pending || dayReadOnly}
                         >
                           <option value="">Unknown Place</option>
                           {selectedVisit.placeId &&

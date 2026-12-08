@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -10,22 +10,19 @@ if (!process.env.DATABASE_URL || process.env.ATLAS_SMOKE_DISPOSABLE !== '1') {
 }
 
 const apiPort = 3001;
-const webPort = 31888;
+const webPort = 5173;
 const webUrl = `http://127.0.0.1:${webPort}`;
-const children = [];
-function start(file, args, cwd) {
-  const child = spawn(process.execPath, [file, ...args], {
-    cwd,
-    env: { ...process.env, API_HOST: '127.0.0.1', API_PORT: String(apiPort) },
-    stdio: 'ignore',
-  });
-  children.push(child);
-  return child;
-}
+const pnpm = process.env.npm_execpath;
+if (!pnpm) throw new Error('Run this smoke test using pnpm smoke:web.');
+const dev = spawn(process.execPath, [pnpm, 'dev'], {
+  env: { ...process.env, API_HOST: '127.0.0.1', API_PORT: String(apiPort) },
+  detached: process.platform !== 'win32',
+  stdio: 'inherit',
+});
 
 async function awaitReady(url, child) {
   let lastError;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
+  for (let attempt = 0; attempt < 160; attempt += 1) {
     if (child.exitCode !== null) throw new Error(`Process exited before ${url} became available`);
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
@@ -54,18 +51,12 @@ async function json(path, method = 'GET', body, revision, expectedStatus = 200) 
 }
 
 try {
-  const api = start('apps/api/dist/server.js', [], process.cwd());
-  await awaitReady(`http://127.0.0.1:${apiPort}/health`, api);
-  const web = start(
-    'node_modules/vite/bin/vite.js',
-    ['--host', '127.0.0.1', '--port', String(webPort), '--strictPort'],
-    'apps/web',
-  );
-  const page = await awaitReady(webUrl, web);
+  await awaitReady(`http://127.0.0.1:${apiPort}/health`, dev);
+  const page = await awaitReady(webUrl, dev);
   assert.match(await page.text(), /<div id="root"><\/div>/);
-  const entry = await awaitReady(`${webUrl}/src/main.tsx`, web);
+  const entry = await awaitReady(`${webUrl}/src/main.tsx`, dev);
   assert.match(entry.headers.get('content-type') ?? '', /javascript/);
-  assert.ok(Array.isArray(await json('/api/v1/trips')), 'Vite must proxy to the compiled API');
+  assert.ok(Array.isArray(await json('/api/v1/trips')), 'Vite must proxy to the development API');
 
   const trip = await json(
     '/api/v1/trips',
@@ -146,13 +137,23 @@ try {
     0,
   );
 
-  console.log('Vite proxy + compiled API synthetic timeline journey passed.');
+  console.log('Combined pnpm dev startup and synthetic timeline journey passed.');
 } finally {
-  for (const child of children.reverse()) {
-    if (child.exitCode === null && !child.killed) {
-      const done = once(child, 'exit').catch(() => undefined);
-      child.kill('SIGTERM');
+  if (dev.pid) {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/PID', String(dev.pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      const stop = (signal) => {
+        try {
+          process.kill(-dev.pid, signal);
+        } catch (error) {
+          if (error.code !== 'ESRCH') throw error;
+        }
+      };
+      const done = dev.exitCode === null ? once(dev, 'exit') : Promise.resolve();
+      stop('SIGTERM');
       await Promise.race([done, sleep(2000)]);
+      stop('SIGKILL');
     }
   }
 }

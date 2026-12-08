@@ -915,3 +915,48 @@ button:not(.visit-title):not(.trip-card):not(.app-header nav button) {
 .trip-date-controls input {
   min-width: 145px;
 }
+
+/* Keep browser keyboard and touch behavior while matching the application theme. */
+select {
+  color: #1c3044;
+  background-color: #fff;
+  border: 1px solid #d0dce2;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select::picker(select) {
+    border: 1px solid #d0dce2;
+    border-radius: 10px;
+    background: #fff;
+    color: #1c3044;
+    padding: 4px;
+    box-shadow: 0 8px 24px rgb(28 48 68 / 12%);
+  }
+  select option {
+    padding: 8px 12px;
+    border-radius: 6px;
+  }
+  select option:checked,
+  select option:hover,
+  select option:focus-visible {
+    background: #e9f3f7;
+    color: #155575;
+  }
+}
+.recent-trips .resume-trip {
+  margin-bottom: 12px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
