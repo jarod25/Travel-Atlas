@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import type { AtlasStore } from '@travel-atlas/database';
+import { createProviders } from './providers.js';
 
 const tripId = '11111111-1111-4111-8111-111111111111';
 const dayId = '22222222-2222-4222-8222-222222222222';
@@ -8,6 +9,10 @@ const visitId = '33333333-3333-4333-8333-333333333333';
 
 function stub(): AtlasStore {
   return {
+    routeInput: async () => null,
+    listRoutes: async () => null,
+    saveCandidate: async () => ({ status: 'stale' }),
+    reviewCandidate: async () => ({ status: 'missing' }),
     listTrips: async () => [{ id: tripId, title: 'Synthetic' }],
     createTrip: async (title: string) => ({ id: tripId, title }),
     editTrip: async (id: string, revision: number) => ({
@@ -448,6 +453,72 @@ describe('Nullable Leg calendar fields', () => {
         arrivalLocalDate: null,
         arrivalLocalTime: null,
       });
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Provider routing API', () => {
+  it('never calls external routing without persisted endpoints', async () => {
+    const app = buildApp(
+      stub(),
+      createProviders({ rail: '', valhalla: '', photon: '' }, async () => {
+        throw new Error('Unexpected external request');
+      }),
+    );
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/legs/${visitId}/route-proposals`,
+        payload: {},
+      });
+      expect(response.statusCode).toBe(422);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('persists provider geometry only after a successful calculation', async () => {
+    const store = stub();
+    store.routeInput = async () => ({
+      legId: visitId,
+      fromVisitId: 'a',
+      toVisitId: 'b',
+      fromPlaceId: 'a',
+      toPlaceId: 'b',
+      transportMode: 'train',
+      from: [7, 47],
+      to: [8, 48],
+    });
+    const geometry = {
+      type: 'LineString',
+      coordinates: [
+        [7, 47],
+        [7.5, 47.5],
+        [8, 48],
+      ],
+    };
+    let saved = false;
+    store.saveCandidate = async (_input, candidate) => {
+      expect(candidate.geometry).toEqual(geometry);
+      expect(candidate.profile).toBe('tgv_all');
+      saved = true;
+      return { status: 'ok', id: visitId };
+    };
+    const providers = createProviders(
+      { rail: 'https://rail.invalid/', valhalla: '', photon: '' },
+      async () => Response.json({ paths: [{ points: geometry }] }),
+    );
+    const app = buildApp(store, providers);
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/legs/${visitId}/route-proposals`,
+        payload: { railProfile: 'tgv_all' },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(saved).toBe(true);
     } finally {
       await app.close();
     }

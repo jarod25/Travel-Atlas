@@ -960,3 +960,36 @@ select:disabled {
   overflow-wrap: anywhere;
   text-align: left;
 }
+
+.route-review {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #d0dce2;
+  border-radius: 10px;
+}
+.route-review p {
+  margin: 0;
+}
+.route-review article {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid #d0dce2;
+  padding-top: 10px;
+}
+.route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.route-review textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid #d0dce2;
+  border-radius: 8px;
+  font: inherit;
+  resize: vertical;
+}

@@ -17,8 +17,19 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
+      command: 'node tests/e2e/mock-provider.mjs',
+      url: 'http://127.0.0.1:31989/health',
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
       command: 'node apps/api/dist/server.js',
       url: 'http://127.0.0.1:3001/health',
+      env: {
+        VALHALLA_URL: 'http://127.0.0.1:31989/',
+        OPENRAILROUTING_URL: 'http://127.0.0.1:31989/',
+        PHOTON_URL: 'http://127.0.0.1:31989/',
+      },
       reuseExistingServer: false,
       timeout: 30_000,
     },

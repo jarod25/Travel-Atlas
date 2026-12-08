@@ -72,6 +72,24 @@ export interface Timeline {
   legs: LegRow[];
   crossDayLegs: LegRow[];
 }
+export interface RouteItem {
+  id: string;
+  provider: string | null;
+  geometry: Feature['geometry'] | null;
+  distanceMeters: number | null;
+}
+export interface RouteList {
+  selectedVersionId: string | null;
+  proposals: (RouteItem & { status: string; parameters: Record<string, unknown> })[];
+  versions: (RouteItem & { versionNumber: number; confidence: string; origin: string })[];
+}
+export interface GeocodeResult {
+  name: string;
+  label: string;
+  coordinates: [number, number];
+  provider: string;
+  externalId: string | null;
+}
 export interface Feature {
   type: 'Feature';
   geometry: { type: string; coordinates: unknown };
@@ -104,6 +122,13 @@ function post<T>(path: string, payload: unknown) {
   return request<T>(path, { method: 'POST', body: JSON.stringify(payload) });
 }
 export const atlasApi = {
+  routes: (id: string) => request<RouteList>(`/legs/${id}/routes`),
+  calculateRoute: (id: string, railProfile: string, waypoints: [number, number][] = []) =>
+    post<{ id: string }>(`/legs/${id}/route-proposals`, { railProfile, waypoints }),
+  reviewRoute: (id: string, proposalId: string, action: 'accept' | 'reject') =>
+    post<unknown>(`/legs/${id}/route-proposals/${proposalId}/review`, { action }),
+  geocode: (query: string) =>
+    request<GeocodeResult[]>(`/providers/geocode?q=${encodeURIComponent(query)}`),
   trips: (includeArchived = false) => request<Trip[]>(`/trips?includeArchived=${includeArchived}`),
   updateTrip: (
     id: string,
@@ -146,6 +171,12 @@ export const atlasApi = {
   timeline: (id: string, day: string) => request<Timeline>(`/trips/${id}/days/${day}/timeline`),
   places: (search: string) => request<Place[]>(`/places?q=${encodeURIComponent(search)}`),
   addPlace: (name: string) => post<Place>('/places', { name }),
+  addGeocodedPlace: (candidate: GeocodeResult) =>
+    post<Place>('/places/geocoded', {
+      name: candidate.name,
+      coordinates: candidate.coordinates,
+      ...(candidate.externalId ? { externalId: candidate.externalId } : {}),
+    }),
   updatePlace: (
     id: string,
     revision: number,

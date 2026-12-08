@@ -171,6 +171,17 @@ export function MapCanvas({
             },
           });
           created.addLayer({
+            id: 'atlas-proposals',
+            type: 'line',
+            source: 'atlas',
+            filter: ['==', ['get', 'kind'], 'proposal'],
+            paint: {
+              'line-color': '#a25115',
+              'line-width': 5,
+              'line-dasharray': [2, 2],
+            },
+          });
+          created.addLayer({
             id: 'atlas-visits',
             type: 'circle',
             source: 'atlas',

@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { legs, routeProposals, routeVersions } from './schema.js';
+import { legs, routeProposals, routeVersions, routeWaypoints } from './schema.js';
 
 type ReviewResult =
   { status: 'accepted'; versionId: string; alreadyAccepted: boolean } | { status: 'invalidated' };
@@ -54,12 +54,11 @@ export async function acceptRouteProposal(
     }
 
     const geometryRows = await tx.execute(sql`
-      SELECT ST_AsGeoJSON(geometry) AS geojson,
+      SELECT geometry IS NOT NULL AS has_geometry,
         ST_Length(geometry::geography) AS distance_meters
       FROM route_proposals WHERE id = ${proposal.id}
     `);
-    const geojson = geometryRows[0]?.geojson;
-    if (typeof geojson !== 'string') {
+    if (geometryRows[0]?.has_geometry !== true) {
       throw new Error('Cannot accept a proposal without route geometry');
     }
 
@@ -74,7 +73,7 @@ export async function acceptRouteProposal(
         tripId: leg.tripId,
         legId: leg.id,
         versionNumber: number,
-        geometry: sql`ST_SetSRID(ST_GeomFromGeoJSON(${geojson}),4326)`,
+        geometry: sql`(SELECT geometry FROM route_proposals WHERE id = ${proposal.id})`,
         confidence: 'estimated',
         origin: 'calculated',
         distanceMeters: Number(geometryRows[0]?.distance_meters),
@@ -82,7 +81,20 @@ export async function acceptRouteProposal(
       })
       .returning();
 
-    await tx.update(legs).set({ selectedRouteVersionId: version.id }).where(eq(legs.id, leg.id));
+    const waypoints = proposal.parameters.waypoints;
+    if (Array.isArray(waypoints) && waypoints.length > 0) {
+      await tx.insert(routeWaypoints).values(
+        waypoints.map((point, position) => ({
+          routeVersionId: version.id,
+          position,
+          location: point as [number, number],
+        })),
+      );
+    }
+    await tx
+      .update(legs)
+      .set({ selectedRouteVersionId: version.id, revision: leg.revision + 1 })
+      .where(eq(legs.id, leg.id));
     await tx
       .update(routeProposals)
       .set({

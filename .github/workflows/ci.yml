@@ -33,7 +33,13 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
+      - name: Check formatting
+        run: |
+          if ! pnpm format:check; then
+            pnpm exec prettier --write .
+            git diff -- .
+            exit 1
+          fi
       - run: pnpm lint
       - run: pnpm --filter @travel-atlas/database build
       - run: pnpm typecheck
