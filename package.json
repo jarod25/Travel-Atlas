@@ -7,7 +7,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @travel-atlas/api --filter @travel-atlas/web dev",
+    "dev": "pnpm --filter @travel-atlas/database build && pnpm --parallel --filter @travel-atlas/api --filter @travel-atlas/web run dev:watch",
     "dev:api": "pnpm --filter @travel-atlas/api dev",
     "dev:web": "pnpm --filter @travel-atlas/web dev",
     "build": "pnpm -r build",

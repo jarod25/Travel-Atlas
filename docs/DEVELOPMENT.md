@@ -29,7 +29,7 @@ The API defaults to `http://127.0.0.1:3001` and the Vite web app to
 `http://127.0.0.1:5173`. `GET /health` only confirms HTTP startup, not database
 readiness; `pnpm smoke:api` additionally queries the migrated database.
 
-`pnpm dev` builds the internal database package before starting its API watcher. CI confirms compiled API startup and PostGIS-backed HTTP responses, not a manually operated local Docker Desktop/Vite development session.
+`pnpm dev` builds the internal database package once before launching both workspace watchers in parallel. CI also exercises the actual combined development command; Windows-specific behavior still needs a local check.
 `pnpm build` builds workspace packages in dependency order. The migrations directory
 is resolved relative to the database module, not the shell working directory.
 
@@ -52,9 +52,9 @@ production data. The smoke script starts `apps/api/dist/server.js`, checks
 port 31987 to be free. CI applies migrations on its ephemeral PostGIS service
 and checks the compiled server rather than assuming that a successful build runs.
 
-The additional `pnpm smoke:web` test starts the compiled API on port 3001 and
-Vite on port 31888, exercises a synthetic timeline through the Vite HTTP proxy,
-and shuts down both processes. It **writes synthetic test data**. Only run it
+The additional `pnpm smoke:web` test starts the combined `pnpm dev` command
+(API port 3001, Vite port 5173), exercises a synthetic timeline through the Vite
+HTTP proxy, and shuts down the development process tree. It **writes synthetic test data**. Only run it
 against a dedicated migrated, disposable PostGIS database with an explicit
 opt-in:
 
