@@ -163,7 +163,8 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
           properties.osm_id > 0
             ? properties.osm_type + ':' + properties.osm_id
             : null;
-        return [{ name, label, coordinates: [lon, lat] as Position, provider: 'photon', externalId }];
+        const coordinates: Position = [lon, lat];
+        return [{ name, label, coordinates, provider: 'photon', externalId }];
       });
     },
   };

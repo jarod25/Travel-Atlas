@@ -1030,20 +1030,7 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
               maxItems: 2,
               items: { type: 'number' },
             },
-            externalId: { type: 'string', pattern: '^[NWR]:[0-9]+
-      const [lon, lat] = request.body.coordinates;
-      if (!name || Math.abs(lon) > 180 || Math.abs(lat) > 90) {
-        return reply.code(400).send({ error: 'Invalid place coordinates or name' });
-      }
-      if (!store.createGeocodedPlace) return reply.code(503).send({ error: 'Not available' });
-      const place = await store.createGeocodedPlace(name, [lon, lat], request.body.externalId);
-      return reply.code(201).send(place);
-    },
-  );
-  app.get('/api/v1/explore/geojson', async () => store.getExplore());
-  return app;
-}
-, maxLength: 30 },
+            externalId: { type: 'string', pattern: '^[NWR]:[0-9]+$', maxLength: 30 },
           },
         },
       },
@@ -1055,7 +1042,8 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
         return reply.code(400).send({ error: 'Invalid place coordinates or name' });
       }
       if (!store.createGeocodedPlace) return reply.code(503).send({ error: 'Not available' });
-      return reply.code(201).send(await store.createGeocodedPlace(name, [lon, lat]));
+      const place = await store.createGeocodedPlace(name, [lon, lat], request.body.externalId);
+      return reply.code(201).send(place);
     },
   );
   app.get('/api/v1/explore/geojson', async () => store.getExplore());
