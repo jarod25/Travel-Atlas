@@ -45,6 +45,33 @@ function line(value: unknown): Position[] {
   return points;
 }
 
+// Native Valhalla JSON serializes its leg shapes as encoded polyline6.
+function decodePolyline6(value: string): Position[] {
+  let index = 0;
+  let lat = 0;
+  let lon = 0;
+  const points: Position[] = [];
+  function delta() {
+    let result = 0;
+    let shift = 0;
+    while (index < value.length && shift <= 30) {
+      const byte = value.charCodeAt(index++) - 63;
+      if (byte < 0 || byte > 63) break;
+      result += (byte & 31) * 2 ** shift;
+      if (byte < 32) return result % 2 ? -(Math.floor(result / 2) + 1) : result / 2;
+      shift += 5;
+    }
+    throw new ProviderError('Invalid encoded route geometry');
+  }
+  while (index < value.length) {
+    lat += delta();
+    lon += delta();
+    points.push([lon / 1e6, lat / 1e6]);
+    if (points.length > 200000) throw new ProviderError('Provider route is too large');
+  }
+  return line(points);
+}
+
 function geometry(value: unknown): RouteGeometry {
   const data = object(value);
   if (data.type === 'LineString') {
@@ -113,7 +140,8 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
         json: JSON.stringify({
           locations: locations.map(([lon, lat]) => ({ lon, lat })),
           costing,
-          shape_format: 'geojson',
+          format: 'json',
+          directions_type: 'none',
           units: 'kilometers',
         }),
       });
@@ -124,7 +152,8 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       }
       const lines = trip.legs.map((leg) => {
         const shape = object(leg).shape;
-        return Array.isArray(shape) ? line(shape) : line(object(shape).coordinates);
+        if (typeof shape === 'string') return decodePolyline6(shape);
+        throw new ProviderError('Expected a Valhalla polyline6 shape');
       });
       return {
         provider: 'valhalla',

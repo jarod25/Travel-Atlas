@@ -56,10 +56,19 @@ describe('Geographic provider adapters', () => {
     const providers = createProviders(config, async (url) => {
       const request = new URL(String(url));
       expect(JSON.parse(request.searchParams.get('json') ?? '{}').costing).toBe('pedestrian');
-      return Response.json({ trip: { legs: [{ shape: points.coordinates }] } });
+      return Response.json({ trip: { legs: [{ shape: '_{ssxA_{fjL_seK_qo]_oyo@_qo]' }] } });
     });
     expect((await providers.route({ ...input, transportMode: 'walking' })).geometry).toEqual(
       points,
+    );
+  });
+
+  it('rejects truncated encoded shapes instead of drawing a fallback', async () => {
+    const providers = createProviders(config, async () =>
+      Response.json({ trip: { legs: [{ shape: '_' }] } }),
+    );
+    await expect(providers.route({ ...input, transportMode: 'walking' })).rejects.toThrow(
+      'Invalid encoded route geometry',
     );
   });
 
