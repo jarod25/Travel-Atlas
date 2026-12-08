@@ -5,7 +5,8 @@ apps/api/.env.example). The server sends only endpoint coordinates for
 explicit route calculations and the entered query for explicit geocoding
 searches. CI uses a local synthetic HTTP provider for the browser tests; no real geographic requests are made.
 
-- Valhalla: walking, hiking, bicycle, car and taxi.
+- Valhalla: walking, hiking, bicycle, car and taxi. Native JSON responses are
+  decoded as polyline6, then validated; malformed geometry is rejected.
 - OpenRailRouting: conventional rail or explicitly selected TGV profile.
 - Photon: explicit search candidates; accepting creates a reusable Place with
   estimated coordinates, not a confirmed Visit. When Photon supplies an OSM

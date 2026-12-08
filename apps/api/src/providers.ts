@@ -45,6 +45,33 @@ function line(value: unknown): Position[] {
   return points;
 }
 
+// Native Valhalla JSON serializes its leg shapes as encoded polyline6.
+function decodePolyline6(value: string): Position[] {
+  let index = 0;
+  let lat = 0;
+  let lon = 0;
+  const points: Position[] = [];
+  function delta() {
+    let result = 0;
+    let shift = 0;
+    while (index < value.length && shift <= 30) {
+      const byte = value.charCodeAt(index++) - 63;
+      if (byte < 0 || byte > 63) break;
+      result += (byte & 31) * 2 ** shift;
+      if (byte < 32) return result % 2 ? -(Math.floor(result / 2) + 1) : result / 2;
+      shift += 5;
+    }
+    throw new ProviderError('Invalid encoded route geometry');
+  }
+  while (index < value.length) {
+    lat += delta();
+    lon += delta();
+    points.push([lon / 1e6, lat / 1e6]);
+    if (points.length > 200000) throw new ProviderError('Provider route is too large');
+  }
+  return line(points);
+}
+
 function geometry(value: unknown): RouteGeometry {
   const data = object(value);
   if (data.type === 'LineString') {
@@ -68,12 +95,15 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       url.search = params.toString();
       const response = await fetcher(url, {
         signal: AbortSignal.timeout(20000),
-        redirect: 'error',
+        redirect: 'manual',
         headers: { Accept: 'application/json', 'X-Client-Id': 'Travel-Atlas' },
       });
-      if (!response.ok) throw new Error('Provider HTTP error');
+      if (!response.ok) {
+        throw new ProviderError('Geographic provider HTTP ' + response.status);
+      }
       return object(await response.json());
-    } catch {
+    } catch (cause) {
+      if (cause instanceof ProviderError) throw cause;
       throw new ProviderError('Geographic provider unavailable or no route found');
     }
   }
@@ -90,7 +120,12 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       const locations = [input.from, ...waypoints, input.to];
       const intermediate = waypoints.length ? { waypoints } : {};
       if (input.transportMode === 'train') {
-        const params = new URLSearchParams({ profile: railProfile, points_encoded: 'false' });
+        const params = new URLSearchParams({
+          profile: railProfile,
+          points_encoded: 'false',
+          instructions: 'false',
+          elevation: 'false',
+        });
         for (const [lon, lat] of locations) params.append('point', lat + ',' + lon);
         const response = await json(config.rail, 'route', params);
         const path = Array.isArray(response.paths) ? object(response.paths[0]) : {};
@@ -113,7 +148,8 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
         json: JSON.stringify({
           locations: locations.map(([lon, lat]) => ({ lon, lat })),
           costing,
-          shape_format: 'geojson',
+          format: 'json',
+          directions_type: 'none',
           units: 'kilometers',
         }),
       });
@@ -124,7 +160,8 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       }
       const lines = trip.legs.map((leg) => {
         const shape = object(leg).shape;
-        return Array.isArray(shape) ? line(shape) : line(object(shape).coordinates);
+        if (typeof shape === 'string') return decodePolyline6(shape);
+        throw new ProviderError('Expected a Valhalla polyline6 shape');
       });
       return {
         provider: 'valhalla',
@@ -139,7 +176,7 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
     async search(query: string) {
       const response = await json(
         config.photon,
-        'api/',
+        'api',
         new URLSearchParams({ q: query, limit: '5' }),
       );
       if (!Array.isArray(response.features)) throw new ProviderError('Invalid geocoder response');
