@@ -25,6 +25,10 @@ type MobilePanel = 'timeline' | 'map';
 
 const lastEditorTripKey = 'travel-atlas:last-editor-trip';
 
+function isTripActive(trip: Trip): boolean {
+  return !trip.isArchived && !trip.archivedByParent;
+}
+
 function readLastEditorTrip(): string | null {
   try {
     return window.localStorage.getItem(lastEditorTripKey);
@@ -451,13 +455,7 @@ export function App() {
   }, [tripId, trips, days]);
   const selectedTrip = trips.find((trip) => trip.id === tripId);
   useEffect(() => {
-    if (
-      view !== 'editor' ||
-      !selectedTrip ||
-      selectedTrip.isArchived ||
-      selectedTrip.archivedByParent
-    )
-      return;
+    if (view !== 'editor' || !selectedTrip || !isTripActive(selectedTrip)) return;
     setLastEditorTripId(selectedTrip.id);
     try {
       window.localStorage.setItem(lastEditorTripKey, selectedTrip.id);
@@ -478,11 +476,7 @@ export function App() {
     };
     return tripId
       ? trips.filter(
-          (trip) =>
-            trip.id !== tripId &&
-            !trip.isArchived &&
-            !trip.archivedByParent &&
-            root(trip.id) === root(tripId),
+          (trip) => trip.id !== tripId && isTripActive(trip) && root(trip.id) === root(tripId),
         )
       : [];
   }, [tripId, trips]);
@@ -544,13 +538,11 @@ export function App() {
       active = false;
     };
   }, [tripId, followingDay?.id, followingDay?.revision, followingDay?.isArchived]);
-  const activeTrips = trips.filter((trip) => !trip.isArchived && !trip.archivedByParent);
+  const activeTrips = trips.filter(isTripActive);
   const recentTrips = activeTrips.slice(0, 3);
   const lastEditorTrip = activeTrips.find((trip) => trip.id === lastEditorTripId);
   const visibleSubtrips = trips.filter(
-    (trip) =>
-      trip.parentTripId === tripId &&
-      (showArchived || (!trip.isArchived && !trip.archivedByParent)),
+    (trip) => trip.parentTripId === tripId && (showArchived || isTripActive(trip)),
   );
   const displayedTrips = showArchived ? trips : activeTrips;
   const orderedTrips = useMemo(() => {
@@ -1508,12 +1500,7 @@ export function App() {
             >
               <option value="">Select trip</option>
               {trips
-                .filter(
-                  (trip) =>
-                    showArchived ||
-                    (!trip.isArchived && !trip.archivedByParent) ||
-                    trip.id === tripId,
-                )
+                .filter((trip) => showArchived || isTripActive(trip) || trip.id === tripId)
                 .map((trip) => (
                   <option value={trip.id} key={trip.id}>
                     {trip.title}
@@ -1534,10 +1521,7 @@ export function App() {
             <section className="recent-trips" aria-label="Recently modified trips">
               <h2>Recently modified trips</h2>
               {lastEditorTrip && (
-                <button
-                  className="resume-trip"
-                  onClick={() => navigate('editor', lastEditorTrip.id)}
-                >
+                <button className="resume-trip" onClick={() => navigate('editor', lastEditorTrip.id)}>
                   Resume last opened trip: {lastEditorTrip.title}
                 </button>
               )}
@@ -1707,32 +1691,29 @@ export function App() {
                   Historical Legs remain saved.
                 </p>
               )}
-              {selectedDay &&
-                !dayReadOnly &&
-                followingDay &&
-                !followingDay.isArchived && (
-                  <div className="connect-day">
-                    <span>
-                      {outgoingCrossDay
-                        ? 'The selected day is connected to the next day.'
-                        : timeline?.visits.length && nextDayFirstVisit
-                          ? 'Suggested connection: last recorded Visit → first Visit of the next day. Review before creating.'
-                          : 'No complete candidate endpoints recorded; no connection is suggested.'}
-                    </span>
-                    {outgoingCrossDay ? (
-                      <button disabled={pending} onClick={() => void disconnectFromFollowingDay()}>
-                        Disconnect from next day
-                      </button>
-                    ) : (
-                      <button
-                        disabled={pending || !timeline?.visits.length || !nextDayFirstVisit}
-                        onClick={() => void connectToFollowingDay()}
-                      >
-                        Connect to next day
-                      </button>
-                    )}
-                  </div>
-                )}
+              {selectedDay && !dayReadOnly && followingDay && !followingDay.isArchived && (
+                <div className="connect-day">
+                  <span>
+                    {outgoingCrossDay
+                      ? 'The selected day is connected to the next day.'
+                      : timeline?.visits.length && nextDayFirstVisit
+                        ? 'Suggested connection: last recorded Visit → first Visit of the next day. Review before creating.'
+                        : 'No complete candidate endpoints recorded; no connection is suggested.'}
+                  </span>
+                  {outgoingCrossDay ? (
+                    <button disabled={pending} onClick={() => void disconnectFromFollowingDay()}>
+                      Disconnect from next day
+                    </button>
+                  ) : (
+                    <button
+                      disabled={pending || !timeline?.visits.length || !nextDayFirstVisit}
+                      onClick={() => void connectToFollowingDay()}
+                    >
+                      Connect to next day
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="mobile-tabs" aria-label="Editor panels">
                 <button
                   className={mobilePanel === 'timeline' ? 'selected' : ''}
@@ -1914,9 +1895,7 @@ export function App() {
                             <div className="visit-row" key={visit.id}>
                               <span>{visit.placeName ?? 'Unknown place'}</span>
                               <button
-                                disabled={
-                                  pending || dayReadOnly
-                                }
+                                disabled={pending || dayReadOnly}
                                 onClick={() => void restoreArchivedVisit(visit)}
                               >
                                 Restore visit
