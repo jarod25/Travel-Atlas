@@ -127,9 +127,7 @@ test('External Place search can create a Visit through the actual editor', async
 }) => {
   const title = 'Synthetic geocode UI ' + Date.now();
   const trip = await (await request.post('/api/v1/trips', { data: { title } })).json();
-  const day = await (
-    await request.post('/api/v1/trips/' + trip.id + '/days', { data: {} })
-  ).json();
+  const day = await (await request.post('/api/v1/trips/' + trip.id + '/days', { data: {} })).json();
   await page.goto('/trips/' + trip.id + '?day=' + day.id);
   await page.locator('#place-search').fill('synthetic provider');
   await page.getByRole('button', { name: 'Search external map' }).click();
