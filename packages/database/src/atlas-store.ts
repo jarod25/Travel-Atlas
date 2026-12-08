@@ -26,12 +26,18 @@ import {
   reviewCandidate,
   routeInput,
   saveCandidate,
+  selectRouteVersion,
 } from './route-provider-repository.js';
 import type { RouteCandidate, RouteInput } from './route-provider-repository.js';
 
 export interface AtlasStore {
   routeInput(id: string): ReturnType<typeof routeInput>;
   listRoutes(id: string): ReturnType<typeof listRoutes>;
+  selectRouteVersion(
+    id: string,
+    versionId: string,
+    revision: number,
+  ): ReturnType<typeof selectRouteVersion>;
   saveCandidate(input: RouteInput, candidate: RouteCandidate): ReturnType<typeof saveCandidate>;
   reviewCandidate(
     id: string,
@@ -123,6 +129,8 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
   return {
     routeInput: (id) => routeInput(db, id),
     listRoutes: (id) => listRoutes(db, id),
+    selectRouteVersion: (id, versionId, revision) =>
+      selectRouteVersion(db, id, versionId, revision),
     saveCandidate: (input, candidate) => saveCandidate(db, input, candidate),
     reviewCandidate: (id, proposalId, action) => reviewCandidate(db, id, proposalId, action),
     listTrips: async (includeArchived = false) => {

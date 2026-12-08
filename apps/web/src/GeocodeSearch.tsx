@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { notifications } from '@mantine/notifications';
 import { atlasApi } from './api';
 import type { GeocodeResult, Place } from './api';
 
@@ -44,6 +45,11 @@ export function GeocodeSearch({
     try {
       const place = await atlasApi.addGeocodedPlace(result);
       if (!mounted.current) return;
+      notifications.show({
+        title: 'Place saved',
+        message: 'The reusable Place is selected. Add a Visit to record your stop.',
+        color: 'teal',
+      });
       onCreated(place);
       setResults([]);
       setSearched(false);

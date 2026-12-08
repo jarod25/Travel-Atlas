@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { notifications } from '@mantine/notifications';
 import { atlasApi } from './api';
 import type { LegRow, RouteList, Feature } from './api';
 
@@ -62,12 +63,17 @@ export function RouteReview({
     // A saved edit can invalidate a candidate.
   }, [leg.id, leg.revision]);
 
-  async function run(action: () => Promise<unknown>, refreshTimeline = false) {
+  async function run(
+    action: () => Promise<unknown>,
+    refreshTimeline = false,
+    message = 'Route proposal saved',
+  ) {
     if (blocked || busy || loading) return;
     setBusy(true);
     setError('');
     try {
       await action();
+      notifications.show({ title: message, message: 'Saved to your local atlas.', color: 'teal' });
       const updated = await atlasApi.routes(leg.id);
       if (!mounted.current) return;
       setRoutes(updated);
@@ -197,14 +203,24 @@ export function RouteReview({
               <button
                 disabled={blocked || busy || loading}
                 onClick={() =>
-                  void run(() => atlasApi.reviewRoute(leg.id, proposal.id, 'accept'), true)
+                  void run(
+                    () => atlasApi.reviewRoute(leg.id, proposal.id, 'accept'),
+                    true,
+                    'Route accepted',
+                  )
                 }
               >
                 Accept route
               </button>
               <button
                 disabled={blocked || busy || loading}
-                onClick={() => void run(() => atlasApi.reviewRoute(leg.id, proposal.id, 'reject'))}
+                onClick={() =>
+                  void run(
+                    () => atlasApi.reviewRoute(leg.id, proposal.id, 'reject'),
+                    false,
+                    'Proposal rejected',
+                  )
+                }
               >
                 Reject
               </button>
@@ -233,10 +249,31 @@ export function RouteReview({
       <details>
         <summary>Saved route versions ({routes?.versions.length ?? 0})</summary>
         {routes?.versions.map((version) => (
-          <p key={version.id}>
-            Version {version.versionNumber} · {version.confidence} · {version.provider ?? 'Manual'}
-            {version.id === routes.selectedVersionId ? ' · Selected' : ''}
-          </p>
+          <article key={version.id}>
+            <p>
+              Version {version.versionNumber} · {version.confidence} · {version.provider ?? 'Manual'}
+              {version.id === routes.selectedVersionId ? ' · Selected' : ''}
+            </p>
+            {version.id !== routes.selectedVersionId && (
+              <>
+                <button
+                  disabled={blocked || busy || loading || !version.canSelect}
+                  onClick={() =>
+                    void run(
+                      () => atlasApi.selectRoute(leg.id, leg.revision, version.id),
+                      true,
+                      'Route version selected',
+                    )
+                  }
+                >
+                  Select version {version.versionNumber}
+                </button>
+                {!version.canSelect && (
+                  <small>Saved endpoints or transport do not match, or provenance is unknown.</small>
+                )}
+              </>
+            )}
+          </article>
         ))}
       </details>
     </section>

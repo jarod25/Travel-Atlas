@@ -41,3 +41,10 @@ Review found additional defects: an accepted proposal's routing parameters
 were not restored in a fresh editor; an unsaved transport could disagree
 with the mode sent to a provider; a provider timeout was indistinguishable
 from other failures. Follow-up tests cover these and partial road responses.
+
+The follow-up also implements the documented selected-route endpoint:
+historical versions with matching saved endpoint/transport provenance can
+be selected again under the Leg revision lock. Unproven or obsolete versions
+remain in history but cannot be selected as a new current route. Route
+operations now acknowledge successful saves using the same notification
+system as the Lot 3 editor.

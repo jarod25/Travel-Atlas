@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { legs, routeProposals } from './schema.js';
+import { legs, routeProposals, routeVersions } from './schema.js';
 import { acceptRouteProposal } from './route-review.js';
 
 export type Position = [number, number];
@@ -151,10 +151,16 @@ export async function listRoutes(db: PostgresJsDatabase, id: string) {
       ST_Length(geometry::geography) AS "distanceMeters"
     FROM route_proposals WHERE leg_id = ${id} ORDER BY created_at DESC, id
   `);
+  const input = await routeInput(db, id);
   const versions = await db.execute(sql`
-    SELECT id, version_number AS "versionNumber", provider, confidence, origin,
-      distance_meters AS "distanceMeters", ST_AsGeoJSON(geometry)::json AS geometry
-    FROM route_versions WHERE leg_id = ${id} ORDER BY version_number DESC
+    SELECT rv.id, rv.version_number AS "versionNumber", rv.provider, rv.confidence, rv.origin,
+      rv.distance_meters AS "distanceMeters", ST_AsGeoJSON(rv.geometry)::json AS geometry,
+      (rv.geometry IS NOT NULL AND ${input !== null} AND EXISTS (
+        SELECT 1 FROM route_proposals p
+        WHERE p.leg_id = rv.leg_id AND p.accepted_route_version_id = rv.id
+          AND p.status = 'accepted' AND p.parameters->'input' = ${JSON.stringify(input)}::jsonb
+      )) AS "canSelect"
+    FROM route_versions rv WHERE rv.leg_id = ${id} ORDER BY rv.version_number DESC
   `);
   return { selectedVersionId: leg.selectedRouteVersionId, proposals, versions };
 }
@@ -203,5 +209,50 @@ export async function reviewCandidate(
     const result = await acceptRouteProposal(tx, { legId: id, proposalId });
     if (result.status !== 'accepted') return { status: 'stale' };
     return { status: 'ok', id: result.versionId };
+  });
+}
+
+type SelectionResult =
+  | { status: 'missing' | 'stale' }
+  | { status: 'conflict'; currentRevision: number }
+  | { status: 'ok'; revision: number };
+
+/** Restore a previously accepted calculated version without copying or rewriting it. */
+export async function selectRouteVersion(
+  db: PostgresJsDatabase,
+  id: string,
+  versionId: string,
+  expectedRevision: number,
+): Promise<SelectionResult> {
+  return db.transaction(async (tx) => {
+    await lockEndpoints(tx, id);
+    const [leg] = await tx.select().from(legs).where(eq(legs.id, id));
+    if (!leg || !leg.isCurrent) return { status: 'missing' };
+    if (leg.revision !== expectedRevision) {
+      return { status: 'conflict', currentRevision: leg.revision };
+    }
+    const [version] = await tx
+      .select({ id: routeVersions.id })
+      .from(routeVersions)
+      .where(and(eq(routeVersions.legId, id), eq(routeVersions.id, versionId)));
+    if (!version) return { status: 'missing' };
+    const input = await routeInput(tx, id);
+    if (!input) return { status: 'stale' };
+    const [compatible] = await tx.execute(sql`
+      SELECT EXISTS (
+        SELECT 1 FROM route_proposals p
+        JOIN route_versions rv ON rv.id = p.accepted_route_version_id
+        WHERE p.leg_id = ${id} AND rv.id = ${versionId}
+          AND rv.geometry IS NOT NULL AND p.status = 'accepted'
+          AND p.parameters->'input' = ${JSON.stringify(input)}::jsonb
+      ) AS matches
+    `);
+    if (compatible.matches !== true) return { status: 'stale' };
+    if (leg.selectedRouteVersionId === versionId) return { status: 'ok', revision: leg.revision };
+    await tx
+      .update(legs)
+      .set({ selectedRouteVersionId: versionId, revision: leg.revision + 1 })
+      .where(eq(legs.id, id));
+    return { status: 'ok', revision: leg.revision + 1 };
   });
 }
