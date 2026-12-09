@@ -2420,9 +2420,7 @@ export function App() {
                         >
                           Save Place correction
                         </button>
-                        {visitPlacesLoading && (
-                          <small role="status">Searching saved Places…</small>
-                        )}
+                        {visitPlacesLoading && <small role="status">Searching saved Places…</small>}
                         <p>This updates the Visit, not the reusable Place or its saved history.</p>
                       </details>
                       <button
