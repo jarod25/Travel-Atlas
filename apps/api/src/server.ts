@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createAtlasStore } from '@travel-atlas/database';
 import { buildApp } from './app.js';
 import { databasePoolSize } from './runtime-config.js';
+import { accessConfig } from './owner-access.js';
 
 // Load local development configuration without overriding environment variables.
 // Works from both src/server.ts and dist/server.js.
@@ -14,10 +15,11 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error('DATABASE_URL is required to run Travel Atlas API');
 }
-const store = createAtlasStore(databaseUrl, databasePoolSize(process.env.ATLAS_DB_POOL_MAX));
-const app = buildApp(store);
 const port = Number(process.env.API_PORT ?? '3001');
 const host = process.env.API_HOST ?? '127.0.0.1';
+const access = accessConfig(process.env, host);
+const store = createAtlasStore(databaseUrl, databasePoolSize(process.env.ATLAS_DB_POOL_MAX));
+const app = buildApp(store, undefined, access);
 
 app.addHook('onClose', async () => {
   await store.close();

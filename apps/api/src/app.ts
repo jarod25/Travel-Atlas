@@ -2,6 +2,8 @@ import Fastify from 'fastify';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import { registerHeavyReadGate } from './heavy-read-gate.js';
+import { registerOwnerAccess } from './owner-access.js';
+import type { AccessConfig } from './owner-access.js';
 import {
   ArchiveError,
   archiveLimit,
@@ -32,8 +34,13 @@ const dayParams = {
 import { configuredProviders, ProviderError } from './providers.js';
 import type { Providers, RailProfile } from './providers.js';
 
-export function buildApp(store?: AtlasStore, providers: Providers = configuredProviders()) {
+export function buildApp(
+  store?: AtlasStore,
+  providers: Providers = configuredProviders(),
+  access: AccessConfig = { mode: 'local' },
+) {
   const app = Fastify({ logger: false });
+  registerOwnerAccess(app, access);
   app.get('/health', async () => ({ status: 'ok' }));
 
   if (!store) return app;

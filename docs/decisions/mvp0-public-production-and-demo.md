@@ -63,3 +63,32 @@ full-fidelity geometry and history; optimize display projections independently.
 
 No remote exposure is authorized by this document alone. The existing local
 API remains unsuitable for direct public exposure until the gates above pass.
+
+## Owner access implementation (first security boundary)
+
+The owner mode is an intentionally private API until a separately reviewed public
+projection exists. All routes except health, session status and login require
+an owner session, including reads, downloads and tiles. Local mode binds only
+to loopback and is refused with NODE_ENV=production. Owner mode requires the
+configured external HTTPS origin and a SHA-256 digest of a random 32-byte owner
+token (generate separately for each deployment). Do not reuse the database
+password. Generate the credential locally using Node.js:
+
+```sh
+node -e "const c=require('node:crypto');const t=c.randomBytes(32).toString('base64url');console.log('Owner token:',t);console.log('Digest:',c.createHash('sha256').update(t).digest('hex'))"
+```
+
+Keep the token in a password manager; configure only the digest on the server.
+Set ATLAS_ACCESS_MODE=owner, ATLAS_PUBLIC_ORIGIN (exact HTTPS origin without a
+trailing slash), and ATLAS_OWNER_TOKEN_SHA256. Do not print these values in CI.
+Use an HTTPS reverse proxy with no direct public access to the API port.
+
+Sessions use bounded in-process state, 12-hour absolute expiry, HttpOnly Secure
+SameSite=Strict host cookies, exact Origin validation for non-read requests and
+an eight-failure per-minute global login throttle. The process restart revokes
+all sessions. Login throttling is intentionally global, so a hostile client can
+briefly prevent legitimate login; configure reverse-proxy rate limits as well.
+No proxy identity headers are trusted. A single API process per environment is
+required for this session design. No public data or demo is enabled by this
+change. Deployment requires independent review, real HTTPS tests, proxy limits,
+separate secrets/databases and the other release gates above.
