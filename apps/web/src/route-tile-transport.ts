@@ -5,12 +5,13 @@ const endpoint = '/api/v1/explore/routes/tiles/';
 export const routeTileProtocol = 'atlasroute';
 export const routeTileMinZoom = 5;
 
-export function routeTileTemplate(filters: ExploreOverviewQuery): string {
+export function routeTileTemplate(filters: ExploreOverviewQuery, includeVisits = false): string {
   const params = new URLSearchParams();
   for (const key of ['fromDate', 'toDate', 'transportMode', 'confidence'] as const) {
     const value = filters[key];
     if (value) params.set(key, value);
   }
+  if (includeVisits) params.set('includeVisits', 'true');
   const query = params.toString();
   return scheme + '{z}/{x}/{y}' + (query ? '?' + query : '');
 }
