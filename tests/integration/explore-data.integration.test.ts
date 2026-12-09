@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
+import { ExploreBudgetError } from '../../packages/database/src/explore-budget';
 import { createAtlasStore } from '../../packages/database/src/atlas-store';
 import {
   legs,
@@ -285,4 +286,35 @@ describe('Explore GeoJSON metadata', () => {
     const missing = (await store.getExplore(trip.id, {})) as typeof collection;
     expect(missing.features.some((feature) => feature.properties.kind === 'route')).toBe(false);
   });
+
+  it('refuses oversized exact point collections but keeps their overview and export available', async () => {
+    const [trip] = await db.insert(trips).values({ title: 'Synthetic large exact map' }).returning();
+    tripIds.push(trip.id);
+    const [day] = await db.insert(tripDays).values({ tripId: trip.id, position: 0 }).returning();
+    const [point] = await db.insert(places).values({
+      name: 'Repeated visit',
+      location: [1, 1],
+      locationConfidence: 'confirmed',
+    }).returning();
+    placeIds.push(point.id);
+    await db.execute(sql`
+      INSERT INTO visits (trip_id, trip_day_id, place_id, position)
+      SELECT ${trip.id}::uuid, ${day.id}::uuid, ${point.id}::uuid, i
+      FROM generate_series(0, 20000) i
+    `);
+    await expect(store.getExplore(trip.id)).rejects.toBeInstanceOf(ExploreBudgetError);
+    const overview = await store.getExplore(trip.id, {}) as {
+      features: Array<{ properties: { pointCount: string } }>;
+    };
+    expect(overview.features).toHaveLength(1);
+    expect(overview.features[0].properties.pointCount).toBe('20001');
+    const stream = store.streamExploreExport({ tripId: trip.id })[Symbol.asyncIterator]();
+    try {
+      expect((await stream.next()).value).toContain('FeatureCollection');
+      expect((await stream.next()).value).toContain('Repeated visit');
+    } finally {
+      await stream.return?.();
+    }
+  });
+
 });
