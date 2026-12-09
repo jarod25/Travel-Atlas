@@ -311,6 +311,20 @@ try {
           count * 10,
         );
       }
+      if (count >= 5000) {
+        const response = await fetch(ready.address + '/api/v1/explore/geojson?overview=true');
+        assert.equal(response.status, 200);
+        const overview = await response.json();
+        assert.equal(overview.routeDisplay, 'tiles-only');
+        assert.ok(overview.features.every((feature) => feature.properties.kind !== 'route'));
+        assert.equal(
+          overview.features.reduce(
+            (sum, feature) => sum + Number(feature.properties.pointCount ?? 1),
+            0,
+          ),
+          count * 10,
+        );
+      }
       const results = [];
       for (const path of paths) {
         const oversized =

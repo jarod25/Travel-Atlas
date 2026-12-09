@@ -251,6 +251,7 @@ export function App() {
   } | null>(null);
   const features = loadedMap?.key === mapKey ? loadedMap.data : emptyFeatures;
   const fallbackMap = loadedMap?.key === mapKey && loadedMap.aggregated === true;
+  const tilesOnly = features.routeDisplay === 'tiles-only';
   const mapScope = useRef({ scope, key: mapKey });
   const mapRequest = useRef<AbortController | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
@@ -1482,13 +1483,22 @@ export function App() {
               transportMode: filterMode || undefined,
               confidence: filterConfidence === 'all' ? undefined : filterConfidence,
             })}
-            exportDisabled={mapLoading || (!worldOverview && displayed.features.length === 0)}
+            exportDisabled={
+              mapLoading || (!worldOverview && !tilesOnly && displayed.features.length === 0)
+            }
             onImported={loadExplore}
           />
           {fallbackMap && (
             <p role="status">
               Large trip: showing a simplified map. Zoom in for detail; exports retain original
               geometry.
+            </p>
+          )}
+          {tilesOnly && (
+            <p role="status">
+              Too many routes for the overview. Zoom in to load route tiles; original routes remain
+              available in the export. Regional tiles may include matching routes outside the selected
+              overview cell.
             </p>
           )}
           {worldOverview && (
@@ -1524,11 +1534,11 @@ export function App() {
             routeTiles={
               fallbackMap
                 ? routeTileTemplate(scope.fallbackOverview, true, tripId)
-                : worldOverview && !overviewCell && loadedMap?.key === mapKey && scope.overview
+                : worldOverview && (!overviewCell || tilesOnly) && loadedMap?.key === mapKey && scope.overview
                   ? routeTileTemplate(scope.overview, true)
                   : undefined
             }
-            zoomOverviewClusters={fallbackMap}
+            zoomOverviewClusters={fallbackMap || tilesOnly}
             onSelect={selectExploreFeature}
           />
           {selectedMapItem && (
@@ -2260,6 +2270,9 @@ export function App() {
                       Large trip: showing a simplified map. Zoom in for detail; the timeline is
                       unchanged.
                     </p>
+                  )}
+                  {tilesOnly && (
+                    <p role="status">Too many routes for the overview. Zoom in for route tiles.</p>
                   )}
                   <MapCanvas
                     data={editorFeatures}
