@@ -214,7 +214,8 @@ export async function exportArchive(db: PostgresJsDatabase): Promise<PortableArc
       const [media] = await tx.execute(sql`
         SELECT EXISTS(SELECT 1 FROM public.media_assets) AS present
       `);
-      if (media.present) throw new ArchiveError('Export refused: media files cannot yet be included');
+      if (media.present)
+        throw new ArchiveError('Export refused: media files cannot yet be included');
       const manifest: PortableArchive['manifest'] = {
         format: 'travel-atlas',
         version: 1,
