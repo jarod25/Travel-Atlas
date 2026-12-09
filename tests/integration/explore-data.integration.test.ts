@@ -211,8 +211,16 @@ describe('Explore GeoJSON metadata', () => {
       WHERE id = ${version.id}::uuid
     `);
     const refreshed = (await store.getExplore(trip.id, {})) as typeof collection;
-    expect(refreshed.features.find((feature) => feature.properties.kind === 'route')?.geometry)
-      .toEqual({ type: 'LineString', coordinates: [[0, 0], [0.2, 0.5], [0, 1]] });
+    expect(
+      refreshed.features.find((feature) => feature.properties.kind === 'route')?.geometry,
+    ).toEqual({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [0.2, 0.5],
+        [0, 1],
+      ],
+    });
     const notReduced = await db.execute(sql`
       SELECT 1 FROM route_display_overview WHERE route_version_id = ${version.id}::uuid
     `);
