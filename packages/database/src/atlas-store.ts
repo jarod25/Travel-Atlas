@@ -35,6 +35,14 @@ import type { GeoJsonRequest } from './geojson-import.js';
 import { exportArchive } from './archive.js';
 import { rollupTripBounds } from './trip-rollup.js';
 
+type ExploreOverview = {
+  fromDate?: string;
+  toDate?: string;
+  transportMode?: string;
+  confidence?: string;
+  cell?: { level: number; x: number; y: number };
+};
+
 export interface AtlasStore {
   exportArchive(): ReturnType<typeof exportArchive>;
   analyzeGeoJson(request: GeoJsonRequest): ReturnType<typeof analyzeGeoJson>;
@@ -106,7 +114,7 @@ export interface AtlasStore {
     revision: number,
     placeId: string | null,
   ): Promise<VisitPlaceEditResult>;
-  getExplore(tripId?: string): Promise<unknown>;
+  getExplore(tripId?: string, overview?: ExploreOverview): Promise<unknown>;
   getLegEndpointCoordinates(
     legId: string,
   ): Promise<{ from: [number, number] | null; to: [number, number] | null } | null>;
@@ -550,7 +558,7 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
       }),
     disconnectDays: (tripId, fromDayId, toDayId, legId, revision) =>
       disconnectAdjacentDays(db, { tripId, fromDayId, toDayId, legId, revision }),
-    getExplore: async (tripId) =>
+    getExplore: async (tripId, overview) =>
       db.transaction(
         async (tx) => {
           // Traverse the active hierarchy once per query, not once per Visit/Leg.
@@ -572,7 +580,80 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               }
             )
           `;
-          const points = await tx
+          // Each world overview cell is five degrees wide; drilling down refines by ten.
+          // Only the display representation is aggregated, never stored or exported geometry.
+          const cell = overview?.cell;
+          const level = cell ? cell.level + 1 : 0;
+          const scale = 0.2 * 10 ** level;
+          const parentScale = scale / 10;
+          const extent = cell
+            ? sql`ST_MakeEnvelope(
+                ${cell.x / parentScale - 180}, ${cell.y / parentScale - 90},
+                ${(cell.x + 1) / parentScale - 180}, ${(cell.y + 1) / parentScale - 90}, 4326)`
+            : null;
+          const fromFilter = overview?.fromDate
+            ? sql`AND td.local_date >= ${overview.fromDate}::date`
+            : sql``;
+          const toFilter = overview?.toDate
+            ? sql`AND td.local_date <= ${overview.toDate}::date`
+            : sql``;
+          let pointFeatures;
+          if (overview) {
+            const buckets = overview.transportMode
+              ? []
+              : await tx.execute(sql`
+                ${activeTrips}
+                SELECT gx, gy, COUNT(*)::text AS point_count,
+                  AVG(lon) AS lon, AVG(lat) AS lat,
+                  MIN(visit_id::text) AS visit_id, MIN(day_id::text) AS day_id,
+                  MIN(place_id::text) AS place_id, MIN(name) AS name,
+                  MIN(local_date::text) AS local_date, MIN(confidence) AS confidence,
+                  CASE WHEN MIN(trip_id::text) = MAX(trip_id::text)
+                    THEN MIN(trip_id::text) ELSE NULL END AS trip_id
+                FROM (
+                  SELECT v.id AS visit_id, v.trip_id, td.id AS day_id, p.id AS place_id,
+                    p.name, td.local_date, p.location_confidence AS confidence,
+                    ST_X(p.location) AS lon, ST_Y(p.location) AS lat,
+                    LEAST(FLOOR((ST_X(p.location) + 180) * ${scale}), ${360 * scale - 1})::int AS gx,
+                    LEAST(FLOOR((ST_Y(p.location) + 90) * ${scale}), ${180 * scale - 1})::int AS gy
+                  FROM visits v
+                  JOIN places p ON p.id = v.place_id
+                  JOIN trip_days td ON td.id = v.trip_day_id
+                  WHERE v.is_archived = false AND td.is_archived = false
+                    AND v.trip_id IN (SELECT id FROM scoped_trips)
+                    AND p.location IS NOT NULL
+                    ${fromFilter} ${toFilter}
+                    ${overview.confidence ? sql`AND p.location_confidence = ${overview.confidence}` : sql``}
+                ) mapped
+                ${cell ? sql`WHERE gx / 10 = ${cell.x} AND gy / 10 = ${cell.y}` : sql``}
+                GROUP BY gx, gy
+              `);
+            pointFeatures = buckets.map((bucket) => {
+              const single = Number(bucket.point_count) === 1;
+              return {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [Number(bucket.lon), Number(bucket.lat)] },
+                properties: single
+                  ? {
+                      kind: 'visit',
+                      visitId: bucket.visit_id,
+                      tripId: bucket.trip_id,
+                      dayId: bucket.day_id,
+                      placeId: bucket.place_id,
+                      name: bucket.name,
+                      localDate: bucket.local_date,
+                      locationConfidence: bucket.confidence,
+                    }
+                  : {
+                      kind: 'cluster',
+                      pointCount: String(bucket.point_count),
+                      tripId: bucket.trip_id,
+                      clusterCell: level < 3 ? [level, bucket.gx, bucket.gy].join(':') : null,
+                    },
+              };
+            });
+          } else {
+            const points = await tx
             .select({
               visitId: visits.id,
               tripId: visits.tripId,
@@ -596,12 +677,30 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
                 sql`${places.location} IS NOT NULL`,
               ),
             );
+            pointFeatures = points.map((point) => ({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: point.location },
+                properties: {
+                  visitId: point.visitId,
+                  tripId: point.tripId,
+                  dayId: point.dayId,
+                  placeId: point.placeId,
+                  name: point.name,
+                  kind: 'visit',
+                  localDate: point.localDate,
+                  locationConfidence: point.locationConfidence,
+                },
+              }));
+          }
           const routes = await tx.execute(sql`
             ${activeTrips}
             SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
           l.transport_mode, l.movement_confidence,
               td.id AS day_id, td.local_date::text AS local_date,
-          ST_AsGeoJSON(rv.geometry, 15) AS geojson, rv.confidence
+          ST_AsGeoJSON(
+                ${overview ? sql`ST_SimplifyPreserveTopology(rv.geometry, ${0.05 / 10 ** level})` : sql`rv.geometry`},
+                15
+              ) AS geojson, rv.confidence
             FROM legs l JOIN route_versions rv ON rv.id = l.selected_route_version_id
           JOIN visits v ON v.id = l.from_visit_id
               JOIN trip_days td ON td.id = v.trip_day_id
@@ -615,24 +714,15 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
           AND td.is_archived = false AND td2.is_archived = false
               AND v.is_archived = false AND v2.is_archived = false
           AND rv.geometry IS NOT NULL
+              ${fromFilter} ${toFilter}
+              ${overview?.transportMode ? sql`AND l.transport_mode = ${overview.transportMode}` : sql``}
+              ${overview?.confidence ? sql`AND rv.confidence = ${overview.confidence}` : sql``}
+              ${extent ? sql`AND ST_Intersects(rv.geometry, ${extent})` : sql``}
           `);
           return {
             type: 'FeatureCollection',
             features: [
-              ...points.map((point) => ({
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: point.location },
-                properties: {
-                  visitId: point.visitId,
-                  tripId: point.tripId,
-                  dayId: point.dayId,
-                  placeId: point.placeId,
-                  name: point.name,
-                  kind: 'visit',
-                  localDate: point.localDate,
-                  locationConfidence: point.locationConfidence,
-                },
-              })),
+              ...pointFeatures,
               ...routes.map((route) => ({
                 type: 'Feature',
                 geometry: JSON.parse(String(route.geojson)),
