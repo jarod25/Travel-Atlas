@@ -26,9 +26,9 @@ describe('deployment access configuration', () => {
     expect(() =>
       accessConfig({ ...env, ATLAS_PUBLIC_ORIGIN: 'http://atlas.example.test' }, '0.0.0.0'),
     ).toThrow('ATLAS_PUBLIC_ORIGIN');
-    expect(() =>
-      accessConfig({ ...env, ATLAS_PUBLIC_ORIGIN: origin + '/' }, '0.0.0.0'),
-    ).toThrow('ATLAS_PUBLIC_ORIGIN');
+    expect(() => accessConfig({ ...env, ATLAS_PUBLIC_ORIGIN: origin + '/' }, '0.0.0.0')).toThrow(
+      'ATLAS_PUBLIC_ORIGIN',
+    );
     expect(accessConfig({ ...env, ATLAS_PUBLIC_ORIGIN: origin }, '0.0.0.0')).toEqual(config);
   });
 });
@@ -129,9 +129,9 @@ describe('owner access boundary', () => {
       expect((await app.inject({ url: '/private', headers: { cookie } })).statusCode).toBe(401);
       const second = String((await login()).headers['set-cookie']).split(';')[0];
       clock += 12 * 60 * 60 * 1000;
-      expect(
-        (await app.inject({ url: '/private', headers: { cookie: second } })).statusCode,
-      ).toBe(401);
+      expect((await app.inject({ url: '/private', headers: { cookie: second } })).statusCode).toBe(
+        401,
+      );
     } finally {
       await app.close();
     }
