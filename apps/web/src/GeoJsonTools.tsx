@@ -81,13 +81,13 @@ export function GeoJsonTools({
       const original = loadExportFeatures ? await loadExportFeatures() : exportFeatures;
       if (!original) return;
       const blob = new Blob([JSON.stringify(original)], {
-      type: 'application/geo+json',
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'travel-atlas-visible.geojson';
-    anchor.click();
+        type: 'application/geo+json',
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'travel-atlas-visible.geojson';
+      anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       setExportError(cause instanceof Error ? cause.message : 'GeoJSON export failed');
