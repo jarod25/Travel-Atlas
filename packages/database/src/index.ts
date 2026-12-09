@@ -36,3 +36,5 @@ export type {
 } from './route-provider-repository.js';
 export { GeoJsonError, inspectGeoJson } from './geojson-import.js';
 export type { GeoJsonRequest, GeoJsonPlan, GeoJsonResult } from './geojson-import.js';
+export { ArchiveError, archiveLimit, inspectArchive } from './archive.js';
+export type { PortableArchive } from './archive.js';

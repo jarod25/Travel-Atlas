@@ -1,6 +1,12 @@
 import Fastify from 'fastify';
 import { find as findTimeZones } from 'geo-tz';
-import { GeoJsonError, inspectGeoJson } from '@travel-atlas/database';
+import {
+  ArchiveError,
+  archiveLimit,
+  GeoJsonError,
+  inspectArchive,
+  inspectGeoJson,
+} from '@travel-atlas/database';
 import type { AtlasStore, GeoJsonRequest } from '@travel-atlas/database';
 
 const uuid = { type: 'string', format: 'uuid' } as const;
@@ -1089,6 +1095,36 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       return reply.code(201).send(place);
     },
   );
+  app.get('/api/v1/archives/native', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const archive = await store.exportArchive();
+      return reply
+        .header('Content-Disposition', 'attachment; filename="travel-atlas.atlas-backup.json"')
+        .send(archive);
+    } catch (error) {
+      if (error instanceof ArchiveError) {
+        return reply.code(422).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+  app.post<{ Body: unknown }>(
+    '/api/v1/archives/verify',
+    { bodyLimit: archiveLimit },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      try {
+        return inspectArchive(request.body);
+      } catch (error) {
+        if (error instanceof ArchiveError) {
+          return reply.code(422).send({ error: error.message });
+        }
+        throw error;
+      }
+    },
+  );
+  // There is intentionally no HTTP restore route for the active database.
   const importBody = {
     type: 'object',
     additionalProperties: false,

@@ -9,6 +9,9 @@ const visitId = '33333333-3333-4333-8333-333333333333';
 
 function stub(): AtlasStore {
   return {
+    exportArchive: async () => {
+      throw new Error('Unexpected archive export');
+    },
     analyzeGeoJson: async () => {
       throw new Error('Unexpected import analysis');
     },
@@ -581,6 +584,46 @@ describe('GeoJSON import API', () => {
         payload: { document: {} },
       });
       expect(invalid.statusCode).toBe(422);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Native archive API', () => {
+  it('downloads private data without caching and exposes no active-database restore', async () => {
+    const store = stub();
+    const archive = {
+      manifest: {
+        format: 'travel-atlas' as const,
+        version: 1 as const,
+        media: 'no-files' as const,
+        createdAt: '2026-12-09T00:00:00.000Z',
+        tables: [],
+      },
+      tables: {} as Awaited<ReturnType<AtlasStore['exportArchive']>>['tables'],
+    };
+    store.exportArchive = async () => archive;
+    const app = buildApp(store);
+    try {
+      const response = await app.inject('/api/v1/archives/native');
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers['content-disposition']).toContain('attachment');
+      expect(response.json()).toEqual(archive);
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/api/v1/archives/verify',
+        payload: archive,
+      });
+      expect(invalid.statusCode).toBe(422);
+      expect(invalid.headers['cache-control']).toBe('no-store');
+      const restore = await app.inject({
+        method: 'POST',
+        url: '/api/v1/archives/restore',
+        payload: {},
+      });
+      expect(restore.statusCode).toBe(404);
     } finally {
       await app.close();
     }

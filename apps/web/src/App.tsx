@@ -22,6 +22,7 @@ import { resolveTripPeriod } from './trip-period';
 import { RouteReview } from './RouteReview';
 import { GeocodeSearch } from './GeocodeSearch';
 import { GeoJsonTools } from './GeoJsonTools';
+import { ArchiveTools } from './ArchiveTools';
 
 type View = 'explore' | 'trips' | 'editor';
 type MobilePanel = 'timeline' | 'map';
@@ -1353,6 +1354,7 @@ export function App() {
             </button>
           </div>
           <GeoJsonTools exportFeatures={displayed} onImported={loadExplore} />
+          <ArchiveTools />
           {filterMode && (
             <p className="map-filter-note">
               Transport filters show saved route geometries only. Visits without a route are not

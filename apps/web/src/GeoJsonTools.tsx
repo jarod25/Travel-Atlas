@@ -161,6 +161,7 @@ export function GeoJsonTools({
             Import only reviewed geometry. Points become reusable Places, not Visits. A line can
             only be attached to the Leg you explicitly opened. Times and transport are not inferred.
           </p>
+          {leg && <p>Target Leg: {leg.transportMode ?? 'Unknown transport'}</p>}
           {!source && (
             <>
               <h3>1. Select file</h3>

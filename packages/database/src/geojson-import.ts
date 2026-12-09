@@ -123,7 +123,7 @@ export function inspectGeoJson(document: unknown): ImportFeature[] {
     const base = { index, name, coordinateCount: 0, geometry: null };
     if (
       feature.type !== 'Feature' ||
-      (name !== null && name.length > 200) ||
+      (name !== null && (name.length > 200 || name.includes('\0'))) ||
       feature.crs !== undefined ||
       geometry.crs !== undefined
     ) {
@@ -173,13 +173,19 @@ function geoSql(geometry: GeoJsonGeometry) {
 }
 
 async function buildPlan(db: PostgresJsDatabase, request: GeoJsonRequest) {
-  const sourceName = request.sourceName?.trim();
+  const sourceName = typeof request.sourceName === 'string' ? request.sourceName.trim() : '';
   if (!sourceName || sourceName.length > 200 || sourceName.includes('\0')) {
     throw new GeoJsonError('Invalid source filename');
   }
   const features = inspectGeoJson(request.document);
   if (!Array.isArray(request.pointIndexes) || request.pointIndexes.length > maxFeatures) {
     throw new GeoJsonError('Invalid point selection');
+  }
+  if (
+    request.lineIndex === undefined &&
+    (request.legId !== undefined || request.legRevision !== undefined)
+  ) {
+    throw new GeoJsonError('Leg mapping requires a selected line');
   }
   const indexes = [...new Set(request.pointIndexes)].sort((a, b) => a - b);
   if (indexes.length !== request.pointIndexes.length) {
@@ -205,7 +211,7 @@ async function buildPlan(db: PostgresJsDatabase, request: GeoJsonRequest) {
     const matches = await db.execute(sql`
       SELECT id, name, ST_Equals(location, ${geoSql(geometry)}) AS same_point
       FROM places
-      WHERE (name IS NOT NULL AND name = ${name}::text)
+      WHERE (name IS NOT NULL AND lower(btrim(name)) = lower(${name}::text))
         OR ST_Equals(location, ${geoSql(geometry)})
       ORDER BY id
     `);
@@ -225,7 +231,7 @@ async function buildPlan(db: PostgresJsDatabase, request: GeoJsonRequest) {
       matches.length > 0 ||
       previous.some(
         (point) =>
-          (name !== null && point.name === name) ||
+          (name !== null && point.name?.toLowerCase() === name.toLowerCase()) ||
           (point.coordinates[0] === lon && point.coordinates[1] === lat),
       );
     const conflict = possible && !request.allowDistinct;

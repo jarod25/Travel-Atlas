@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveTables, digest, validateArchive } from './archive.js';
+import { archiveTables, digest, inspectArchive, validateArchive } from './archive.js';
 import type { PortableArchive } from './archive.js';
 
 function archive(): PortableArchive {
@@ -32,6 +32,16 @@ describe('Portable archive validation', () => {
     expect(() => validateArchive(invalid)).toThrow('manifest');
     expect(() =>
       validateArchive({ ...valid, manifest: { ...valid.manifest, version: 2 } }),
+    ).toThrow('manifest');
+  });
+
+  it('rejects unknown envelope fields and summarizes only the manifest', () => {
+    const valid = archive();
+    expect(inspectArchive(valid)).toMatchObject({ format: 'travel-atlas', totalRows: 0 });
+    expect(inspectArchive(valid)).not.toHaveProperty('tables.trips');
+    expect(() => validateArchive({ ...valid, credentials: 'synthetic' })).toThrow('envelope');
+    expect(() =>
+      validateArchive({ ...valid, manifest: { ...valid.manifest, extra: true } }),
     ).toThrow('manifest');
   });
 

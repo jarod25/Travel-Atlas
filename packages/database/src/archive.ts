@@ -52,6 +52,12 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function exactKeys(value: Record<string, unknown>, names: string[]) {
+  return (
+    Object.keys(value).length === names.length && names.every((key) => Object.hasOwn(value, key))
+  );
+}
+
 function qualified(table: ArchiveTable | 'app_settings') {
   return sql`public.${sql.identifier(table)}`;
 }
@@ -97,11 +103,17 @@ function validateHierarchy(rows: Record<string, unknown>[]) {
 }
 
 export function validateArchive(value: unknown): PortableArchive {
-  if (!record(value) || !record(value.manifest) || !record(value.tables)) {
+  if (
+    !record(value) ||
+    !exactKeys(value, ['manifest', 'tables']) ||
+    !record(value.manifest) ||
+    !record(value.tables)
+  ) {
     throw new ArchiveError('Invalid archive envelope');
   }
   const manifest = value.manifest;
   if (
+    !exactKeys(manifest, ['format', 'version', 'createdAt', 'media', 'tables']) ||
     manifest.format !== 'travel-atlas' ||
     manifest.version !== 1 ||
     manifest.media !== 'no-files' ||
@@ -121,6 +133,7 @@ export function validateArchive(value: unknown): PortableArchive {
     const data = value.tables[table];
     if (
       !record(entry) ||
+      !exactKeys(entry, ['name', 'rows', 'sha256']) ||
       entry.name !== table ||
       typeof data !== 'string' ||
       !Number.isSafeInteger(entry.rows) ||
@@ -150,6 +163,15 @@ export function validateArchive(value: unknown): PortableArchive {
     }
   }
   return value as PortableArchive;
+}
+
+/** This checks the envelope and checksums, not relational restore compatibility. */
+export function inspectArchive(value: unknown) {
+  const archive = validateArchive(value);
+  return {
+    ...archive.manifest,
+    totalRows: archive.manifest.tables.reduce((sum, table) => sum + table.rows, 0),
+  };
 }
 
 async function configureTransaction(db: PostgresJsDatabase) {
