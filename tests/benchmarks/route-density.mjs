@@ -18,6 +18,8 @@ const sql = postgres(url, { max: 1 });
 const pointsPerRoute = 5556;
 const combined = process.argv.includes('--combined');
 const combinedVisits = 1000000;
+const compareRuntime = process.argv.includes('--runtime-profiles');
+const lowHeapOptions = '--max-old-space-size=256 --max-semi-space-size=4';
 
 async function seed(from, to) {
   await sql.begin(async (tx) => {
@@ -136,8 +138,16 @@ async function nextMessage(child) {
   return message;
 }
 
-async function measure(path, trips, mode, expectedVisits = trips * 10) {
-  const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit' });
+function launchApi(profile) {
+  return fork('tests/benchmarks/workload-server.mjs', [], {
+    stdio: 'inherit',
+    env:
+      profile === 'heap256-semi4' ? { ...process.env, NODE_OPTIONS: lowHeapOptions } : process.env,
+  });
+}
+
+async function measure(path, trips, mode, expectedVisits = trips * 10, profile = 'baseline') {
+  const child = launchApi(profile);
   try {
     const ready = await nextMessage(child);
     assert.equal(ready.type, 'ready');
@@ -167,6 +177,7 @@ async function measure(path, trips, mode, expectedVisits = trips * 10) {
     console.log(
       JSON.stringify({
         mode,
+        profile,
         trips,
         displayedCoordinates,
         representedVisits: visits,
@@ -196,15 +207,17 @@ function tileIndex(lon, lat, z) {
   ];
 }
 
-async function measureTile(tripCount, z, tripId, versionId) {
+async function measureTile(tripCount, z, tripId, versionId, profile = 'baseline') {
   const [x, y] = tileIndex(-132.95, -27, z);
-  const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit' });
+  const child = launchApi(profile);
   try {
     const ready = await nextMessage(child);
     assert.equal(ready.type, 'ready');
     const path = '/api/v1/explore/routes/tiles/' + z + '/' + x + '/' + y;
     const start = performance.now();
-    const response = await fetch(ready.address + path + (tripId ? '?tripId=' + tripId : ''), {
+    const params = new URLSearchParams({ includeVisits: 'true' });
+    if (tripId) params.set('tripId', tripId);
+    const response = await fetch(ready.address + path + '?' + params, {
       signal: AbortSignal.timeout(30000),
     });
     assert.equal(response.status, 200);
@@ -217,9 +230,57 @@ async function measureTile(tripCount, z, tripId, versionId) {
     console.log(
       JSON.stringify({
         mode: tripId ? 'tile-scoped' : 'tile-region',
+        profile,
         tripCount,
         z,
         bytes: data.length,
+        ms,
+        startupRssMiB: ready.rssMiB,
+        peakRssMiB: after.peakRssMiB,
+        cpuMs: after.cpuMs - ready.cpuMs,
+      }),
+    );
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, 'exit');
+      if (child.connected) child.send('stop');
+      else child.kill('SIGTERM');
+      await stopped;
+    }
+  }
+}
+
+async function measureStreamedRoute(tripId, profile) {
+  const child = launchApi(profile);
+  try {
+    const ready = await nextMessage(child);
+    assert.equal(ready.type, 'ready');
+    const start = performance.now();
+    const response = await fetch(
+      ready.address + '/api/v1/explore/export.geojson?tripId=' + tripId,
+      {
+        signal: AbortSignal.timeout(30000),
+      },
+    );
+    assert.equal(response.status, 200);
+    const document = await response.text();
+    const ms = performance.now() - start;
+    const metric = nextMessage(child);
+    child.send('metrics');
+    const after = await metric;
+    const parsed = JSON.parse(document);
+    const routes = parsed.features.filter((feature) => feature.properties.kind === 'route');
+    assert.equal(routes.length, 9);
+    assert.equal(parsed.features.length, 19);
+    assert.equal(
+      routes.reduce((sum, feature) => sum + feature.geometry.coordinates.length, 0),
+      9 * pointsPerRoute,
+    );
+    console.log(
+      JSON.stringify({
+        mode: 'stream-scoped',
+        profile,
+        bytes: Buffer.byteLength(document),
         ms,
         startupRssMiB: ready.rssMiB,
         peakRssMiB: after.peakRssMiB,
@@ -284,6 +345,21 @@ try {
     await measure('/api/v1/explore/geojson?tripId=' + first.id, 1, 'scoped');
     await measureTile(count, 8, undefined, first.version_id);
     await measureTile(count, 12, first.id, first.version_id);
+    if (combined && compareRuntime) {
+      const profile = 'heap256-semi4';
+      await measure(
+        '/api/v1/explore/geojson?overview=true',
+        count,
+        'combined-overview',
+        combinedVisits,
+        profile,
+      );
+      await measure('/api/v1/explore/geojson?tripId=' + first.id, 1, 'scoped', 10, profile);
+      await measureTile(count, 8, undefined, first.version_id, profile);
+      await measureTile(count, 12, first.id, first.version_id, profile);
+      await measureStreamedRoute(first.id, 'baseline');
+      await measureStreamedRoute(first.id, profile);
+    }
   }
 } finally {
   await sql.end();
