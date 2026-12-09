@@ -33,6 +33,7 @@ import type { RouteCandidate, RouteInput } from './route-provider-repository.js'
 import { analyzeGeoJson, confirmGeoJson } from './geojson-import.js';
 import type { GeoJsonRequest } from './geojson-import.js';
 import { exportArchive } from './archive.js';
+import { rollupTripBounds } from './trip-rollup.js';
 
 export interface AtlasStore {
   exportArchive(): ReturnType<typeof exportArchive>;
@@ -152,6 +153,16 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
         COALESCE((SELECT MAX(updated_at) FROM visits WHERE trip_id = ${trips.id}), ${trips.updatedAt}),
         COALESCE((SELECT MAX(updated_at) FROM legs WHERE trip_id = ${trips.id}), ${trips.updatedAt})
       )`;
+      const directDates = db
+        .select({
+          tripId: tripDays.tripId,
+          start: sql<string | null>`MIN(${tripDays.localDate})::text`.as('start_date'),
+          end: sql<string | null>`MAX(${tripDays.localDate})::text`.as('end_date'),
+        })
+        .from(tripDays)
+        .where(eq(tripDays.isArchived, false))
+        .groupBy(tripDays.tripId)
+        .as('direct_dates');
       const rows = await db
         .select({
           id: trips.id,
@@ -159,36 +170,18 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
           parentTripId: trips.parentTripId,
           manualStartDate: trips.manualStartDate,
           manualEndDate: trips.manualEndDate,
-          computedStartDate: sql<
-            string | null
-          >`(WITH RECURSIVE descendants AS (SELECT ${trips.id} AS id UNION ALL SELECT t.id FROM trips t JOIN descendants d ON t.parent_trip_id = d.id WHERE t.is_archived = false) SELECT MIN(local_date)::text FROM trip_days WHERE is_archived = false AND trip_id IN (SELECT id FROM descendants))`,
-          computedEndDate: sql<
-            string | null
-          >`(WITH RECURSIVE descendants AS (SELECT ${trips.id} AS id UNION ALL SELECT t.id FROM trips t JOIN descendants d ON t.parent_trip_id = d.id WHERE t.is_archived = false) SELECT MAX(local_date)::text FROM trip_days WHERE is_archived = false AND trip_id IN (SELECT id FROM descendants))`,
+          computedStartDate: directDates.start,
+          computedEndDate: directDates.end,
           isArchived: trips.isArchived,
           revision: trips.revision,
           updatedAt: trips.updatedAt,
           lastActivityAt: activity,
         })
         .from(trips)
-        .where(includeArchived ? undefined : eq(trips.isArchived, false))
+        .leftJoin(directDates, eq(trips.id, directDates.tripId))
         .orderBy(sql`${activity} DESC`, asc(trips.title));
-      const hierarchy = await db
-        .select({ id: trips.id, parentTripId: trips.parentTripId, archived: trips.isArchived })
-        .from(trips);
-      const byId = new Map(hierarchy.map((item) => [item.id, item]));
-      const archivedByParent = (id: string): boolean => {
-        const seen = new Set<string>([id]);
-        let parent = byId.get(id)?.parentTripId;
-        while (parent && !seen.has(parent)) {
-          seen.add(parent);
-          const node = byId.get(parent);
-          if (node?.archived) return true;
-          parent = node?.parentTripId;
-        }
-        return false;
-      };
-      return rows.map((row) => ({ ...row, archivedByParent: archivedByParent(row.id) }));
+      // Keep all hierarchy rows until date and archive propagation is complete.
+      return rollupTripBounds(rows).filter((row) => includeArchived || !row.isArchived);
     },
     createTrip: async (title, parentTripId = null) =>
       db.transaction(async (tx) => {
