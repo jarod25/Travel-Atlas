@@ -34,3 +34,5 @@ export type {
   RouteInput,
   RouteCandidate,
 } from './route-provider-repository.js';
+export { GeoJsonError, inspectGeoJson } from './geojson-import.js';
+export type { GeoJsonRequest, GeoJsonPlan, GeoJsonResult } from './geojson-import.js';

@@ -49,5 +49,5 @@ records are deleted and no constraints or triggers are disabled. A failing
 restore rolls back the entire operation.
 
 This is an MVP backup/restore CLI, not a migration between arbitrary archive
-versions. GeoJSON exchange and its review UI are separate work in Lot 5. Technical
+versions. GeoJSON exchange and its review UI are described in [LOT5_GEOJSON.md](LOT5_GEOJSON.md). Technical
 PostgreSQL backups (pg_dump/pg_restore) remain a separate infrastructure concern.

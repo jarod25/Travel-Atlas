@@ -29,8 +29,12 @@ import {
   selectRouteVersion,
 } from './route-provider-repository.js';
 import type { RouteCandidate, RouteInput } from './route-provider-repository.js';
+import { analyzeGeoJson, confirmGeoJson } from './geojson-import.js';
+import type { GeoJsonRequest } from './geojson-import.js';
 
 export interface AtlasStore {
+  analyzeGeoJson(request: GeoJsonRequest): ReturnType<typeof analyzeGeoJson>;
+  confirmGeoJson(request: GeoJsonRequest, token: string): ReturnType<typeof confirmGeoJson>;
   routeInput(id: string): ReturnType<typeof routeInput>;
   listRoutes(id: string): ReturnType<typeof listRoutes>;
   selectRouteVersion(
@@ -127,6 +131,8 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
   const db = drizzle(client);
 
   return {
+    analyzeGeoJson: (request) => analyzeGeoJson(db, request),
+    confirmGeoJson: (request, token) => confirmGeoJson(db, request, token),
     routeInput: (id) => routeInput(db, id),
     listRoutes: (id) => listRoutes(db, id),
     selectRouteVersion: (id, versionId, revision) =>
@@ -574,7 +580,7 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
         SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
           l.transport_mode, l.movement_confidence,
           td.id AS day_id, td.local_date::text AS local_date,
-          ST_AsGeoJSON(rv.geometry) AS geojson, rv.confidence
+          ST_AsGeoJSON(rv.geometry, 15) AS geojson, rv.confidence
         FROM legs l JOIN route_versions rv ON rv.id = l.selected_route_version_id
           JOIN visits v ON v.id = l.from_visit_id
           JOIN trip_days td ON td.id = v.trip_day_id
