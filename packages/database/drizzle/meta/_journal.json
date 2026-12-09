@@ -169,6 +169,13 @@
       "when": 1793805600000,
       "tag": "0023_route_display_overview",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1793805601000,
+      "tag": "0024_active_visit_place_index",
+      "breakpoints": true
     }
   ]
 }
