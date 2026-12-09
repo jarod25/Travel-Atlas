@@ -32,9 +32,10 @@ export function RouteReview({
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     mounted.current = true;
     atlasApi
-      .routes(leg.id)
+      .routes(leg.id, true, controller.signal)
       .then((value) => {
         if (!active) return;
         setRoutes(value);
@@ -59,6 +60,7 @@ export function RouteReview({
       });
     return () => {
       active = false;
+      controller.abort();
       mounted.current = false;
     };
     // A saved edit can invalidate a candidate.
@@ -75,7 +77,7 @@ export function RouteReview({
     try {
       await action();
       notifications.show({ title: message, message: 'Saved to your local atlas.', color: 'teal' });
-      const updated = await atlasApi.routes(leg.id);
+      const updated = await atlasApi.routes(leg.id, true);
       if (!mounted.current) return;
       setRoutes(updated);
       setPreviewId(null);
@@ -84,7 +86,7 @@ export function RouteReview({
     } catch (cause) {
       if (!mounted.current) return;
       setError(cause instanceof Error ? cause.message : 'Route operation failed');
-      const updated = await atlasApi.routes(leg.id).catch(() => null);
+      const updated = await atlasApi.routes(leg.id, true).catch(() => null);
       if (!mounted.current) return;
       setRoutes(updated);
       setPreviewId(null);

@@ -37,6 +37,11 @@ test('A pending railway proposal survives reload and becomes one estimated route
   expect(updated.status()).toBe(200);
   const routesUrl = `/api/v1/legs/${leg.id}/routes`;
   const getRoutes = async () => (await request.get(routesUrl)).json();
+  const historyRequests: string[] = [];
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === routesUrl) historyRequests.push(url.search);
+  });
   await page.goto(`/trips/${trip.id}?day=${day.id}`);
   const openLeg = async () => page.locator(`.leg-pill[data-leg-id="${leg.id}"]`).click();
   await openLeg();
@@ -59,6 +64,8 @@ test('A pending railway proposal survives reload and becomes one estimated route
   await openLeg();
   await expect(page.getByText('Estimated proposal · openrailrouting')).toBeVisible();
   await expect(page.getByLabel('Railway profile')).toHaveValue('tgv_all');
+  expect(historyRequests.length).toBeGreaterThan(0);
+  expect(historyRequests.every((query) => query === '?summary=true')).toBe(true);
   await page.getByText('Edit intermediate waypoints').click();
   await expect(page.getByLabel('Via coordinates', { exact: false })).toHaveValue('7.3, 47.7');
   await page.getByRole('button', { name: 'Preview on map' }).click();

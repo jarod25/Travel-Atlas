@@ -246,7 +246,8 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
     analyzeGeoJson: (input: GeoJsonRequest) => post<GeoJsonPlan>('/geojson/analyze', input),
     confirmGeoJson: (input: GeoJsonRequest, reviewToken: string) =>
       post<GeoJsonResult>('/geojson/confirm', { ...input, reviewToken }),
-    routes: (id: string) => request<RouteList>(`/legs/${id}/routes`),
+    routes: (id: string, summary = false, signal?: AbortSignal) =>
+      request<RouteList>(`/legs/${id}/routes` + (summary ? '?summary=true' : ''), { signal }),
     selectRoute: (id: string, revision: number, versionId: string) =>
       request<unknown>(`/legs/${id}/selected-route`, {
         method: 'PATCH',
