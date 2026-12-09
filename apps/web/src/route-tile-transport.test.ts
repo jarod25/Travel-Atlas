@@ -8,6 +8,10 @@ afterEach(() => {
 const tile = { url: 'atlasroute://8/129/120?transportMode=train' };
 
 describe('Route tile transport', () => {
+  it('opts into the combined visit layer without a second URL', () => {
+    expect(routeTileTemplate({}, true)).toBe('atlasroute://{z}/{x}/{y}?includeVisits=true');
+  });
+
   it('forwards only display filters and keeps tile placeholders intact', () => {
     expect(
       routeTileTemplate({ cell: '0:1:1', transportMode: 'train', confidence: 'estimated' }),
