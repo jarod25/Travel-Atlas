@@ -142,19 +142,20 @@ export async function saveCandidate(
 }
 
 export async function listRoutes(db: PostgresJsDatabase, id: string) {
-  const [leg] = await db.select().from(legs).where(eq(legs.id, id));
-  if (!leg) return null;
-  const proposals = await db.execute(sql`
+  return db.transaction(async (tx) => {
+    const [leg] = await tx.select().from(legs).where(eq(legs.id, id));
+    if (!leg) return null;
+    const proposals = await tx.execute(sql`
     SELECT id, status, provider, parameters, created_at AS "createdAt",
       accepted_route_version_id AS "acceptedRouteVersionId",
-      ST_AsGeoJSON(geometry)::json AS geometry,
+      ST_AsGeoJSON(geometry, 15)::json AS geometry,
       ST_Length(geometry::geography) AS "distanceMeters"
     FROM route_proposals WHERE leg_id = ${id} ORDER BY created_at DESC, id
   `);
-  const input = await routeInput(db, id);
-  const versions = await db.execute(sql`
+    const input = await routeInput(tx, id);
+    const versions = await tx.execute(sql`
     SELECT rv.id, rv.version_number AS "versionNumber", rv.provider, rv.confidence, rv.origin,
-      rv.distance_meters AS "distanceMeters", ST_AsGeoJSON(rv.geometry)::json AS geometry,
+      rv.distance_meters AS "distanceMeters", ST_AsGeoJSON(rv.geometry, 15)::json AS geometry,
       (rv.geometry IS NOT NULL AND ${input !== null} AND (
         EXISTS (
           SELECT 1 FROM route_proposals p
@@ -169,7 +170,8 @@ export async function listRoutes(db: PostgresJsDatabase, id: string) {
       )) AS "canSelect"
     FROM route_versions rv WHERE rv.leg_id = ${id} ORDER BY rv.version_number DESC
   `);
-  return { selectedVersionId: leg.selectedRouteVersionId, proposals, versions };
+    return { selectedVersionId: leg.selectedRouteVersionId, proposals, versions };
+  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }
 
 export async function reviewCandidate(
@@ -269,6 +271,10 @@ export async function selectRouteVersion(
       .update(legs)
       .set({ selectedRouteVersionId: versionId, revision: leg.revision + 1 })
       .where(eq(legs.id, id));
+    await tx
+      .update(routeProposals)
+      .set({ status: 'invalidated', reviewedAt: new Date() })
+      .where(and(eq(routeProposals.legId, id), eq(routeProposals.status, 'pending')));
     return { status: 'ok', revision: leg.revision + 1 };
   });
 }
