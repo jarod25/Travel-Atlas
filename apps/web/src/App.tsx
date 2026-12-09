@@ -464,7 +464,8 @@ export function App() {
           scope.overview ||
           !(cause instanceof AtlasHttpError) ||
           cause.status !== 413
-        ) throw cause;
+        )
+          throw cause;
         data = await atlasApi.explore(scope.tripId, controller.signal, scope.fallbackOverview);
         aggregated = true;
       }
@@ -1485,7 +1486,10 @@ export function App() {
             onImported={loadExplore}
           />
           {fallbackMap && (
-            <p role="status">Large trip: showing a simplified map. Zoom in for detail; exports retain original geometry.</p>
+            <p role="status">
+              Large trip: showing a simplified map. Zoom in for detail; exports retain original
+              geometry.
+            </p>
           )}
           {worldOverview && (
             <p className="map-filter-note">
@@ -2252,7 +2256,10 @@ export function App() {
                 <section className={`editor-map mobile-${mobilePanel}`}>
                   {mapLoading && <p role="status">Loading map data…</p>}
                   {fallbackMap && (
-                    <p role="status">Large trip: showing a simplified map. Zoom in for detail; the timeline is unchanged.</p>
+                    <p role="status">
+                      Large trip: showing a simplified map. Zoom in for detail; the timeline is
+                      unchanged.
+                    </p>
                   )}
                   <MapCanvas
                     data={editorFeatures}
