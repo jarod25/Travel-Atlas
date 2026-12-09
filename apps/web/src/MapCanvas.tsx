@@ -230,7 +230,15 @@ export function MapCanvas({
             source: 'atlas',
             filter: ['==', ['get', 'kind'], 'cluster'],
             paint: {
-              'circle-radius': ['step', ['to-number', ['get', 'pointCount']], 15, 100, 20, 1000, 26],
+              'circle-radius': [
+                'step',
+                ['to-number', ['get', 'pointCount']],
+                15,
+                100,
+                20,
+                1000,
+                26,
+              ],
               'circle-color': '#23617c',
               'circle-stroke-width': 2,
               'circle-stroke-color': '#ffffff',
