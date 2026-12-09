@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { visitTileLayer } from './visit-tile-layer.js';
 
 export type RouteTileQuery = {
   z: number;
@@ -10,6 +11,7 @@ export type RouteTileQuery = {
   toDate?: string;
   transportMode?: string;
   confidence?: string;
+  includeVisits?: boolean;
 };
 
 export type RouteTileResult = { status: 'ok'; data: Buffer } | { status: 'too_large' };
@@ -37,10 +39,14 @@ export async function getRouteTile(
   query: RouteTileQuery,
 ): Promise<RouteTileResult> {
   const { z, x, y, tripId, fromDate, toDate, transportMode, confidence } = query;
+  const includeVisits = query.includeVisits && !transportMode;
+  const data = includeVisits ? sql`payload.data || visit_payload.data` : sql`payload.data`;
   if (!validRouteTile(z, x, y)) throw new RangeError('Invalid route tile');
   return db.transaction(
     async (tx) => {
       await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
+      // Small interactive spatial queries benefit from avoiding per-request JIT compilation.
+      await tx.execute(sql`SET LOCAL jit = off`);
       const [row] = await tx.execute(sql`
         WITH RECURSIVE active_trips(id) AS (
           SELECT id FROM trips WHERE parent_trip_id IS NULL AND is_archived = false
@@ -104,10 +110,12 @@ export async function getRouteTile(
           FROM encoded WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom)
             AND GeometryType(geom) IN ('LINESTRING', 'MULTILINESTRING')
         )
+        ${includeVisits ? visitTileLayer(query) : sql``}
         SELECT CASE WHEN budget.count > ${featureLimit}
-            OR octet_length(payload.data) > ${byteLimit} THEN NULL
-            ELSE payload.data END AS data
+            OR octet_length(${data}) > ${byteLimit} THEN NULL
+            ELSE ${data} END AS data
         FROM budget CROSS JOIN payload
+        ${includeVisits ? sql`CROSS JOIN visit_payload` : sql``}
       `);
       if (row?.data === null) return { status: 'too_large' };
       if (!Buffer.isBuffer(row?.data)) throw new Error('Invalid tile result');

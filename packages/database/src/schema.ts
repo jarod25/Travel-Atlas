@@ -133,6 +133,9 @@ export const visits = pgTable(
       columns: [table.tripId, table.tripDayId],
       foreignColumns: [tripDays.tripId, tripDays.id],
     }).onDelete('cascade'),
+    index('visits_active_place_idx')
+      .on(table.placeId)
+      .where(sql`${table.isArchived} = false AND ${table.placeId} IS NOT NULL`),
     uniqueIndex('visits_active_day_position_unique')
       .on(table.tripDayId, table.position)
       .where(sql`${table.isArchived} = false`),

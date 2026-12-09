@@ -3,6 +3,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { performance } from 'node:perf_hooks';
 import postgres from 'postgres';
+import { mvtLayerProperties } from '../helpers/mvt-inspect.ts';
 
 const url = process.env.DATABASE_URL;
 if (
@@ -137,6 +138,82 @@ async function isolated(count, mode, concurrency) {
   }
 }
 
+async function measureVisitTile(count, hotSpot = false) {
+  const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit' });
+  try {
+    const ready = await nextMessage(child);
+    assert.equal(ready.type, 'ready');
+    const z = 6;
+    const x = 32;
+    const y = 31;
+    const [expected] = await sql`
+      WITH bounds AS (SELECT ST_Transform(ST_TileEnvelope(${z},${x},${y}),4326) AS area)
+      SELECT count(*) AS visits
+      FROM visits v JOIN places p ON p.id = v.place_id CROSS JOIN bounds
+      WHERE p.location && area
+        AND ST_X(p.location) >= ST_XMin(area) AND ST_X(p.location) < ST_XMax(area)
+        AND ST_Y(p.location) >= ST_YMin(area) AND ST_Y(p.location) < ST_YMax(area)
+    `;
+    const start = performance.now();
+    const response = await fetch(
+      ready.address + '/api/v1/explore/routes/tiles/6/32/31?includeVisits=true',
+      { signal: AbortSignal.timeout(30000) },
+    );
+    assert.equal(response.status, 200);
+    const data = new Uint8Array(await response.arrayBuffer());
+    const ms = performance.now() - start;
+    const after = await metrics(child);
+    const features = mvtLayerProperties(data, 'visits');
+    const total = features.reduce((sum, item) => sum + Number(item.pointCount), 0);
+    assert.ok(features.length <= 64);
+    assert.equal(total, Number(expected.visits));
+    if (hotSpot) assert.ok(total >= 300000);
+    console.log(
+      JSON.stringify({
+        mode: hotSpot ? 'visit-tile-hotspot' : 'visit-tile',
+        count,
+        representedVisits: total,
+        features: features.length,
+        bytes: data.byteLength,
+        ms,
+        peakRssMiB: after.peakRssMiB,
+        cpuMs: after.cpuMs - ready.cpuMs,
+      }),
+    );
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, 'exit');
+      if (child.connected) child.send('stop');
+      else child.kill('SIGTERM');
+      await stopped;
+    }
+  }
+}
+
+async function seedHotSpot() {
+  // 300k repeated visits in one place on one tile; same geographic point,
+  // separate Visit identities. Do not change the existing distributed fixtures.
+  await sql.begin(async (tx) => {
+    await tx`INSERT INTO trips (id, title) VALUES (md5('hotspot-trip')::uuid, 'Synthetic hotspot')`;
+    await tx`
+      INSERT INTO trip_days (id, trip_id, local_date, position)
+      VALUES (md5('hotspot-day')::uuid, md5('hotspot-trip')::uuid, DATE '2026-01-01', 0)
+    `;
+    await tx`
+      INSERT INTO places (id, name, location, location_confidence)
+      VALUES (md5('hotspot-place')::uuid, 'Synthetic hotspot',
+        ST_SetSRID(ST_MakePoint(0.1, 0.1),4326), 'estimated')
+    `;
+    await tx`
+      INSERT INTO visits (id, trip_id, trip_day_id, place_id, position)
+      SELECT md5('hotspot-visit-' || i)::uuid, md5('hotspot-trip')::uuid,
+        md5('hotspot-day')::uuid, md5('hotspot-place')::uuid, i
+      FROM generate_series(0, 299999) i
+    `;
+  });
+  await sql`ANALYZE`;
+}
+
 try {
   const [guard] = await sql`
     SELECT current_database() AS name,
@@ -153,11 +230,14 @@ try {
     const [fixture] = await sql`SELECT count(*) AS visits FROM visits`;
     assert.equal(Number(fixture.visits), count);
     await isolated(count, 'overview', 1);
+    await measureVisitTile(count);
     // Exact responses are tested only singly to avoid deliberate OOM on CI.
     if (count <= 300000) await isolated(count, 'exact', 1);
     await isolated(count, 'stream', 1);
     if (count === tiers.at(-1)) {
       for (const concurrency of [2, 4, 8]) await isolated(count, 'overview', concurrency);
+      await seedHotSpot();
+      await measureVisitTile(count + 300000, true);
     }
   }
 } finally {

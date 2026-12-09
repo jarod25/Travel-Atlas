@@ -85,22 +85,26 @@ test('World map uses filtered vector detail and retains the simplified fallback 
       return {
         template: probe?.sources['atlas-route-tiles']?.tiles?.[0],
         overviewMax: probe?.layers['atlas-routes']?.maxzoom,
+        overviewVisitsMax: probe?.layers['atlas-visits']?.maxzoom,
+        detailVisits: probe?.layers['atlas-visit-detail']?.['source-layer'],
         detailMin: probe?.layers['atlas-route-detail']?.minzoom,
         detailSourceLayer: probe?.layers['atlas-route-detail']?.['source-layer'],
       };
     });
   await expect.poll(inspect).toEqual({
-    template: 'atlasroute://{z}/{x}/{y}',
+    template: 'atlasroute://{z}/{x}/{y}?includeVisits=true',
     overviewMax: 5,
+    overviewVisitsMax: 5,
+    detailVisits: 'visits',
     detailMin: 5,
     detailSourceLayer: 'routes',
   });
   await page.locator('#explore-transport').selectOption('train');
   await expect
     .poll(async () => (await inspect()).template)
-    .toBe('atlasroute://{z}/{x}/{y}?transportMode=train');
+    .toBe('atlasroute://{z}/{x}/{y}?transportMode=train&includeVisits=true');
   const requested = page.waitForRequest(
-    '**/api/v1/explore/routes/tiles/8/129/120?transportMode=train',
+    '**/api/v1/explore/routes/tiles/8/129/120?transportMode=train&includeVisits=true',
   );
   await page.evaluate(async () => {
     await (
@@ -112,9 +116,11 @@ test('World map uses filtered vector detail and retains the simplified fallback 
     page.getByText('Detailed route tiles are unavailable.', { exact: false }),
   ).toBeVisible();
   await expect.poll(async () => (await inspect()).overviewMax).toBe(24);
+  await expect.poll(async () => (await inspect()).overviewVisitsMax).toBe(24);
+  await expect.poll(async () => (await inspect()).detailVisits).toBeUndefined();
   await expect.poll(async () => (await inspect()).template).toBeUndefined();
   await page.getByRole('button', { name: 'Retry detailed routes' }).click();
   await expect
     .poll(async () => (await inspect()).template)
-    .toBe('atlasroute://{z}/{x}/{y}?transportMode=train');
+    .toBe('atlasroute://{z}/{x}/{y}?transportMode=train&includeVisits=true');
 });
