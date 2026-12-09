@@ -196,7 +196,10 @@ async function archiveProfileRequest(profile, count, operation, filename) {
         assert.equal(response.status, 200);
         const manifest = JSON.parse(text);
         assert.equal(manifest.tables.find((table) => table.name === 'trips').rows, count);
-        assert.equal(manifest.tables.find((table) => table.name === 'route_versions').rows, count * 9);
+        assert.equal(
+          manifest.tables.find((table) => table.name === 'route_versions').rows,
+          count * 9,
+        );
       }
     }
     const ms = performance.now() - start;
