@@ -654,43 +654,43 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
             });
           } else {
             const points = await tx
-            .select({
-              visitId: visits.id,
-              tripId: visits.tripId,
-              dayId: visits.tripDayId,
-              placeId: places.id,
-              name: places.name,
-              location: places.location,
-              locationConfidence: places.locationConfidence,
-              localDate: tripDays.localDate,
-            })
-            .from(visits)
-            .innerJoin(places, eq(visits.placeId, places.id))
-            .innerJoin(tripDays, eq(visits.tripDayId, tripDays.id))
-            .innerJoin(trips, eq(visits.tripId, trips.id))
-            .where(
-              and(
-                eq(visits.isArchived, false),
-                eq(trips.isArchived, false),
-                sql`${visits.tripId} IN (${activeTrips} SELECT id FROM scoped_trips)`,
-                eq(tripDays.isArchived, false),
-                sql`${places.location} IS NOT NULL`,
-              ),
-            );
+              .select({
+                visitId: visits.id,
+                tripId: visits.tripId,
+                dayId: visits.tripDayId,
+                placeId: places.id,
+                name: places.name,
+                location: places.location,
+                locationConfidence: places.locationConfidence,
+                localDate: tripDays.localDate,
+              })
+              .from(visits)
+              .innerJoin(places, eq(visits.placeId, places.id))
+              .innerJoin(tripDays, eq(visits.tripDayId, tripDays.id))
+              .innerJoin(trips, eq(visits.tripId, trips.id))
+              .where(
+                and(
+                  eq(visits.isArchived, false),
+                  eq(trips.isArchived, false),
+                  sql`${visits.tripId} IN (${activeTrips} SELECT id FROM scoped_trips)`,
+                  eq(tripDays.isArchived, false),
+                  sql`${places.location} IS NOT NULL`,
+                ),
+              );
             pointFeatures = points.map((point) => ({
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: point.location },
-                properties: {
-                  visitId: point.visitId,
-                  tripId: point.tripId,
-                  dayId: point.dayId,
-                  placeId: point.placeId,
-                  name: point.name,
-                  kind: 'visit',
-                  localDate: point.localDate,
-                  locationConfidence: point.locationConfidence,
-                },
-              }));
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: point.location },
+              properties: {
+                visitId: point.visitId,
+                tripId: point.tripId,
+                dayId: point.dayId,
+                placeId: point.placeId,
+                name: point.name,
+                kind: 'visit',
+                localDate: point.localDate,
+                locationConfidence: point.locationConfidence,
+              },
+            }));
           }
           const routes = await tx.execute(sql`
             ${activeTrips}
