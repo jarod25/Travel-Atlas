@@ -89,7 +89,7 @@ describe('Explore GeoJSON metadata', () => {
         legId: leg.id,
         versionNumber: 1,
         confidence: 'estimated',
-        geometry: sql`ST_SetSRID(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[0,0],[0,1]]}'),4326)`,
+        geometry: sql`ST_SetSRID(ST_GeomFromGeoJSON('{"type":"LineString","coordinates":[[0,0],[0.001,0.5],[0,1]]}'),4326)`,
       })
       .returning();
     await db.update(legs).set({ selectedRouteVersionId: version.id }).where(eq(legs.id, leg.id));
@@ -157,5 +157,47 @@ describe('Explore GeoJSON metadata', () => {
     expect(restored.features.filter((feature) => feature.properties.tripId === trip.id)).toEqual(
       expect.arrayContaining(features),
     );
+
+    // The overview preserves counts and exact singleton metadata.
+    const overview = (await store.getExplore(trip.id, {})) as typeof collection;
+    const single = overview.features.find((feature) => feature.properties.kind === 'visit');
+    expect(single).toEqual(pointFeature);
+    const simplified = overview.features.find((feature) => feature.properties.kind === 'route');
+    expect(simplified?.geometry.coordinates).toEqual([
+      [0, 0],
+      [0, 1],
+    ]);
+    expect(route?.geometry.coordinates).toEqual([
+      [0, 0],
+      [0.001, 0.5],
+      [0, 1],
+    ]);
+
+    await db.update(visits).set({ placeId: point.id }).where(eq(visits.id, second.id));
+    const clustered = (await store.getExplore(trip.id, {
+      confidence: 'confirmed',
+    })) as typeof collection;
+    expect(clustered.features).toHaveLength(1);
+    expect(clustered.features[0].properties).toMatchObject({
+      kind: 'cluster',
+      pointCount: '2',
+      clusterCell: '0:36:18',
+      tripId: trip.id,
+    });
+    const refined = (await store.getExplore(trip.id, {
+      confidence: 'confirmed',
+      cell: { level: 0, x: 36, y: 18 },
+    })) as typeof collection;
+    expect(refined.features[0].properties).toMatchObject({
+      pointCount: '2',
+      clusterCell: '1:360:180',
+    });
+    const excluded = (await store.getExplore(trip.id, {
+      fromDate: '2026-09-13',
+    })) as typeof collection;
+    expect(excluded.features).toEqual([]);
+    const exact = (await store.getExplore(trip.id)) as typeof collection;
+    expect(exact.features.filter((feature) => feature.properties.kind === 'visit')).toHaveLength(2);
+    expect(exact.features.find((feature) => feature.properties.kind === 'route')).toEqual(route);
   });
 });
