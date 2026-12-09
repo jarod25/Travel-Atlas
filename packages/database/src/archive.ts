@@ -192,10 +192,21 @@ async function configureTransaction(db: PostgresJsDatabase) {
   await db.execute(sql`SET LOCAL lock_timeout = '5s'`);
 }
 
+async function minimumGeometryBytes(db: PostgresJsDatabase, table: ArchiveTable) {
+  const column = geometryColumns[table];
+  if (!column) return 0;
+  const [minimum] = await db.execute(sql`
+    SELECT COALESCE(SUM(ST_NPoints(t.${sql.identifier(column)})::bigint), 0) * 32 AS bytes
+    FROM ${qualified(table)} t
+  `);
+  return Number(minimum.bytes);
+}
+
 export async function snapshotArchiveTable(
   db: PostgresJsDatabase,
   table: ArchiveTable,
   maxBytes = archiveLimit,
+  geometryMinimum?: number,
 ) {
   // Use PostgreSQL's own JSON text to preserve timestamp precision and arbitrary
   // JSONB numbers. Explicit little-endian EWKB preserves exact geometry and SRID.
@@ -204,11 +215,8 @@ export async function snapshotArchiveTable(
   if (column) {
     // Two double coordinates require at least 16 EWKB bytes, encoded as 32 hex
     // characters. Reject giant geometries before allocating their hex/JSON forms.
-    const [minimum] = await db.execute(sql`
-      SELECT COALESCE(SUM(ST_NPoints(t.${sql.identifier(column)})::bigint), 0) * 32 AS bytes
-      FROM ${qualified(table)} t
-    `);
-    if (Number(minimum.bytes) > maxBytes) {
+    const minimum = geometryMinimum ?? (await minimumGeometryBytes(db, table));
+    if (minimum > maxBytes) {
       throw new ArchiveError('Archive exceeds the 64 MiB limit');
     }
   }
@@ -253,6 +261,22 @@ export async function exportArchive(db: PostgresJsDatabase): Promise<PortableArc
       `);
       if (media.present)
         throw new ArchiveError('Export refused: media files cannot yet be included');
+      // Geometry alone can prove the archive cannot fit. Check the largest
+      // likely contributors before materializing any table JSON. Reuse these
+      // lower bounds within this same repeatable-read snapshot.
+      const geometryMinimums = new Map<ArchiveTable, number>();
+      let minimumTotal = 0;
+      for (const table of [
+        'route_versions',
+        'route_proposals',
+        'places',
+        'route_waypoints',
+      ] as const) {
+        const minimum = await minimumGeometryBytes(tx, table);
+        geometryMinimums.set(table, minimum);
+        minimumTotal += minimum;
+        if (minimumTotal > archiveLimit) throw new ArchiveError('Archive exceeds the 64 MiB limit');
+      }
       const manifest: PortableArchive['manifest'] = {
         format: 'travel-atlas',
         version: 1,
@@ -263,7 +287,12 @@ export async function exportArchive(db: PostgresJsDatabase): Promise<PortableArc
       const tables = {} as PortableArchive['tables'];
       let bytes = 0;
       for (const table of archiveTables) {
-        const { rows, data } = await snapshotArchiveTable(tx, table, archiveLimit - bytes);
+        const { rows, data } = await snapshotArchiveTable(
+          tx,
+          table,
+          archiveLimit - bytes,
+          geometryMinimums.get(table),
+        );
         bytes += Buffer.byteLength(data, 'utf8');
         if (bytes > archiveLimit) throw new ArchiveError('Archive exceeds the 64 MiB limit');
         tables[table] = data;

@@ -6,6 +6,7 @@ on:
     paths:
       - 'tests/benchmarks/workload*.mjs'
       - 'packages/database/src/archive-size.ts'
+      - 'packages/database/src/archive.ts'
       - '.github/workflows/performance.yml'
 
 permissions:
