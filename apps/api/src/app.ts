@@ -1328,6 +1328,7 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       toDate?: string;
       transportMode?: string;
       confidence?: string;
+      includeVisits?: boolean;
     };
   }>(
     '/api/v1/explore/routes/tiles/:z/:x/:y',
@@ -1348,6 +1349,7 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
           additionalProperties: false,
           properties: {
             tripId: uuid,
+            includeVisits: { type: 'boolean' },
             fromDate: { type: 'string', format: 'date' },
             toDate: { type: 'string', format: 'date' },
             transportMode: { type: 'string', maxLength: 32 },
