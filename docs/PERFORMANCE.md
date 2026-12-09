@@ -45,3 +45,16 @@ The compiled Linux smoke test verifies a clean signal exit. The supervisor's
 stop timeout must account for long-running requests; this does not guarantee
 that every request finishes before a forced stop. No public exposure, container
 resource limits or production deployment are enabled by these changes.
+
+## Geographic calculation admission
+
+Route proposal creation shares the existing two-unit heavy-operation budget.
+A calculation reserves both units before body parsing and retains them through
+provider decoding, database persistence and response completion. This bounds
+concurrent large route responses and prevents overlap with a full map or
+archive operation in the same API process. Contention returns HTTP 503 with
+Retry-After: 2 without contacting the provider or queueing requests. Mutations
+are not retried automatically. Lightweight reads and health remain available.
+Tests verify admission and release after provider refusal; real peak savings
+and latency trade-offs still require workload measurements. A slow provider
+can temporarily delay heavy map reads and exports.
