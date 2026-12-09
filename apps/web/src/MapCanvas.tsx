@@ -246,7 +246,8 @@ export function MapCanvas({
         map.current = created;
         created.on('error', (event) => {
           if (
-            !cancelled && activeTileTemplate.current &&
+            !cancelled &&
+            activeTileTemplate.current &&
             (event.sourceId === tileSourceId || event.error?.message.includes('Atlas route tile'))
           ) {
             setFailedTiles(activeTileTemplate.current);
@@ -384,7 +385,9 @@ export function MapCanvas({
       {routeTiles && failedTiles === routeTiles && (
         <p className="map-hint" role="status">
           Detailed route tiles are unavailable. Showing the simplified overview instead.
-          <button type="button" onClick={() => setFailedTiles(null)}>Retry detailed routes</button>
+          <button type="button" onClick={() => setFailedTiles(null)}>
+            Retry detailed routes
+          </button>
         </p>
       )}
       {data.features.length === 0 && (
