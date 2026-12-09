@@ -145,4 +145,28 @@ describe('Nested trip boundaries', () => {
       manualStartDate: '2026-09-14',
     });
   });
+
+  it('preserves date and archive semantics across a hidden intermediate Trip', async () => {
+    const root = (await store.createTrip('Synthetic hidden root')) as { id: string };
+    const child = (await store.createTrip('Synthetic hidden child', root.id)) as { id: string };
+    const leaf = (await store.createTrip('Synthetic hidden leaf', child.id)) as { id: string };
+    ids.push(root.id, child.id, leaf.id);
+    await store.createDay(root.id, '2026-01-01');
+    await store.createDay(leaf.id, '2026-12-31');
+    await db.update(trips).set({ isArchived: true }).where(eq(trips.id, child.id));
+
+    for (const includeArchived of [false, true]) {
+      const rows = (await store.listTrips(includeArchived)) as Array<{
+        id: string;
+        computedEndDate: string | null;
+        archivedByParent: boolean;
+      }>;
+      expect(rows.find((row) => row.id === root.id)?.computedEndDate).toBe('2026-01-01');
+      expect(rows.find((row) => row.id === leaf.id)?.archivedByParent).toBe(true);
+      expect(rows.some((row) => row.id === child.id)).toBe(includeArchived);
+      if (includeArchived) {
+        expect(rows.find((row) => row.id === child.id)?.computedEndDate).toBe('2026-12-31');
+      }
+    }
+  });
 });
