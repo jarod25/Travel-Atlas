@@ -705,8 +705,10 @@ export function App() {
   const activePreview =
     view === 'editor' && routePreview?.properties.legId === selectedLegId ? routePreview : null;
   const editorFeatures = useMemo(
-    () =>
-      activePreview ? { ...displayed, features: [...displayed.features, activePreview] } : displayed,
+    () => {
+      if (!activePreview) return displayed;
+      return { ...displayed, features: [...displayed.features, activePreview] };
+    },
     [displayed, activePreview],
   );
   const mapFocusKey = [tripId, dayId, selectedVisitId, selectedLegId, Boolean(activePreview)].join(
