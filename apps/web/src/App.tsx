@@ -28,6 +28,15 @@ type View = 'explore' | 'trips' | 'editor';
 type MobilePanel = 'timeline' | 'map';
 
 const lastEditorTripKey = 'travel-atlas:last-editor-trip';
+const colorPreferenceKey = 'travel-atlas:map-colors';
+
+function readColorPreference(): ColorMode {
+  try {
+    return window.localStorage.getItem(colorPreferenceKey) === 'transport' ? 'transport' : 'trip';
+  } catch {
+    return 'trip';
+  }
+}
 
 function isTripActive(trip: Trip): boolean {
   return !trip.isArchived && !trip.archivedByParent;
@@ -176,7 +185,14 @@ export function App() {
     const value = exploreParams().get('certainty');
     return value === 'confirmed' || value === 'estimated' || value === 'unknown' ? value : 'all';
   });
-  const [colorBy, setColorBy] = useState<ColorMode>('trip');
+  const [colorBy, setColorBy] = useState<ColorMode>(readColorPreference);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(colorPreferenceKey, colorBy);
+    } catch {
+      // Optional browser preference; filtering still works.
+    }
+  }, [colorBy]);
   const [routePreview, setRoutePreview] = useState<Feature | null>(null);
   const [selectedMapItem, setSelectedMapItem] = useState<Feature['properties'] | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -187,8 +203,13 @@ export function App() {
     (TripDay & { tripTitle: string; depth: number })[]
   >([]);
   const [dayId, setDayId] = useState<string | null>(() => readLocation().dayId);
-  const [timeline, setTimeline] = useState<Timeline | null>(null);
-  const [archivedVisits, setArchivedVisits] = useState<ArchivedVisitRow[]>([]);
+  const [loadedTimeline, setTimeline] = useState<Timeline | null>(null);
+  const [loadedArchivedVisits, setArchivedVisits] = useState<ArchivedVisitRow[]>([]);
+  const timeline =
+    loadedTimeline?.day.id === dayId && loadedTimeline.day.tripId === tripId
+      ? loadedTimeline
+      : null;
+  const archivedVisits = timeline ? loadedArchivedVisits : [];
   const [visitVisibility, setVisitVisibility] = useState<'active' | 'archived' | 'all'>('active');
   const [places, setPlaces] = useState<Place[]>([]);
   const [features, setFeatures] = useState<FeatureCollection>(emptyFeatures);
@@ -688,6 +709,11 @@ export function App() {
   );
 
   useEffect(
+    () => setSelectedMapItem(null),
+    [tripId, view, filterFrom, filterTo, filterMode, filterConfidence],
+  );
+
+  useEffect(
     () => setRoutePreview(null),
     [selectedLegId, selectedLeg?.revision, tripId, dayId, view],
   );
@@ -723,16 +749,18 @@ export function App() {
     navigate('editor', properties.tripId, properties.dayId ?? null);
     setSelectedVisitId(properties.kind === 'visit' ? (properties.visitId ?? null) : null);
     setSelectedLegId(properties.kind === 'route' ? (properties.legId ?? null) : null);
-    setMobilePanel('timeline');
+    setMobilePanel('map');
   }
 
   function selectEditorMapFeature(properties: Feature['properties']) {
-    if (properties.dayId && days.some((day) => day.id === properties.dayId)) {
+    if (properties.tripId && properties.tripId !== tripId) {
+      navigate('editor', properties.tripId, properties.dayId ?? null);
+    } else if (properties.dayId && days.some((day) => day.id === properties.dayId)) {
       setDayId(properties.dayId);
     }
     setSelectedVisitId(properties.kind === 'visit' ? (properties.visitId ?? null) : null);
     setSelectedLegId(properties.kind === 'route' ? (properties.legId ?? null) : null);
-    setMobilePanel('timeline');
+    setMobilePanel('map');
   }
 
   async function addTrip() {
@@ -1365,6 +1393,7 @@ export function App() {
             data={displayed}
             label="Interactive world map of saved visits and routes"
             colorBy={colorBy}
+            focusKey={[tripId, filterFrom, filterTo, filterMode, filterConfidence].join(':')}
             onSelect={setSelectedMapItem}
           />
           {selectedMapItem && (
@@ -1825,6 +1854,7 @@ export function App() {
                                 onClick={() => {
                                   setSelectedLegId(leg.id);
                                   setSelectedVisitId(null);
+                                  setMobilePanel('map');
                                 }}
                               >
                                 <span className="leg-main">
@@ -1850,6 +1880,7 @@ export function App() {
                                     onClick={() => {
                                       setSelectedLegId(incoming?.id ?? null);
                                       setSelectedVisitId(null);
+                                      setMobilePanel('map');
                                     }}
                                   >
                                     <span className="leg-main">
@@ -1874,6 +1905,7 @@ export function App() {
                                     onClick={() => {
                                       setSelectedVisitId(visit.id);
                                       setSelectedLegId(null);
+                                      setMobilePanel('map');
                                     }}
                                   >
                                     <span className="visit-number">{index + 1}</span>
@@ -1920,6 +1952,7 @@ export function App() {
                                 onClick={() => {
                                   setSelectedLegId(leg.id);
                                   setSelectedVisitId(null);
+                                  setMobilePanel('map');
                                 }}
                               >
                                 <span className="leg-main">
