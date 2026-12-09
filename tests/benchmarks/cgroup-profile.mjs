@@ -188,7 +188,9 @@ async function run() {
     const [code] = await exited;
     assert.equal(code, 0);
     const state = JSON.parse(
-      execFileSync('docker', ['inspect', '--format', '{{json .State}}', name], { encoding: 'utf8' }),
+      execFileSync('docker', ['inspect', '--format', '{{json .State}}', name], {
+        encoding: 'utf8',
+      }),
     );
     assert.equal(state.OOMKilled, false);
     console.log(JSON.stringify({ phase: 'complete', oomKilled: state.OOMKilled }));
