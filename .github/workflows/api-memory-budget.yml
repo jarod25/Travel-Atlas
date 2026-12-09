@@ -43,7 +43,7 @@ jobs:
       - run: pnpm --filter @travel-atlas/database build
       - run: pnpm --filter @travel-atlas/api build
       - run: pnpm db:migrate
-      - name: Test API in a hard-limited Linux container
+      - name: Compare V8 profiles in hard-limited Linux containers
         run: |
           docker pull node:24-bookworm
           node tests/benchmarks/cgroup-profile.mjs | tee api-memory-budget.jsonl
