@@ -82,7 +82,13 @@ if (mode === 'single') {
   const afterMs = median(() => geographicBounds(data));
   const warmMs = median(() => cached({ ...data, features: [...data.features] }));
   console.log(
-    JSON.stringify({ n, beforeMs, afterMs, warmMs, peakMiB: process.resourceUsage().maxRSS / 1024 }),
+    JSON.stringify({
+      n,
+      beforeMs,
+      afterMs,
+      warmMs,
+      peakMiB: process.resourceUsage().maxRSS / 1024,
+    }),
   );
 } else {
   const batchSize = 5000000;
