@@ -86,7 +86,7 @@ jobs:
       - run: pnpm --filter @travel-atlas/api build
       - run: pnpm db:migrate
       - name: Run worldwide visit stress test
-        run: node tests/benchmarks/workload-points.mjs 30000 100000 300000 | tee points-stress.jsonl
+        run: node tests/benchmarks/workload-points.mjs 30000 100000 300000 1000000 | tee points-stress.jsonl
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
