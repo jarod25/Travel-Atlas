@@ -106,7 +106,7 @@ export interface AtlasStore {
     revision: number,
     placeId: string | null,
   ): Promise<VisitPlaceEditResult>;
-  getExplore(): Promise<unknown>;
+  getExplore(tripId?: string): Promise<unknown>;
   getLegEndpointCoordinates(
     legId: string,
   ): Promise<{ from: [number, number] | null; to: [number, number] | null } | null>;
@@ -550,7 +550,7 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
       }),
     disconnectDays: (tripId, fromDayId, toDayId, legId, revision) =>
       disconnectAdjacentDays(db, { tripId, fromDayId, toDayId, legId, revision }),
-    getExplore: async () =>
+    getExplore: async (tripId) =>
       db.transaction(
         async (tx) => {
           // Traverse the active hierarchy once per query, not once per Visit/Leg.
@@ -561,6 +561,15 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               UNION ALL
               SELECT t.id FROM trips t JOIN active_trips a ON t.parent_trip_id = a.id
               WHERE t.is_archived = false
+            ), scoped_trips(id) AS (
+              ${
+                tripId
+                  ? sql`SELECT id FROM active_trips WHERE id = ${tripId}::uuid
+                      UNION ALL
+                      SELECT t.id FROM trips t JOIN scoped_trips s ON t.parent_trip_id = s.id
+                      WHERE t.is_archived = false`
+                  : sql`SELECT id FROM active_trips`
+              }
             )
           `;
           const points = await tx
@@ -582,7 +591,7 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               and(
                 eq(visits.isArchived, false),
                 eq(trips.isArchived, false),
-                sql`${visits.tripId} IN (${activeTrips} SELECT id FROM active_trips)`,
+                sql`${visits.tripId} IN (${activeTrips} SELECT id FROM scoped_trips)`,
                 eq(tripDays.isArchived, false),
                 sql`${places.location} IS NOT NULL`,
               ),
@@ -600,7 +609,8 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               JOIN trip_days td2 ON td2.id = v2.trip_day_id
           JOIN trips t ON t.id = l.trip_id
             WHERE l.is_current = true AND t.is_archived = false
-          AND v.trip_id IN (SELECT id FROM active_trips)
+          AND l.trip_id IN (SELECT id FROM scoped_trips)
+              AND v.trip_id IN (SELECT id FROM active_trips)
               AND v2.trip_id IN (SELECT id FROM active_trips)
           AND td.is_archived = false AND td2.is_archived = false
               AND v.is_archived = false AND v2.is_archived = false

@@ -93,6 +93,18 @@ describe('Explore GeoJSON metadata', () => {
       })
       .returning();
     await db.update(legs).set({ selectedRouteVersionId: version.id }).where(eq(legs.id, leg.id));
+    const [unrelated] = await db.insert(trips).values({ title: 'Synthetic other map' }).returning();
+    tripIds.push(unrelated.id);
+    const [otherDay] = await db
+      .insert(tripDays)
+      .values({ tripId: unrelated.id, position: 0 })
+      .returning();
+    await db.insert(visits).values({
+      tripId: unrelated.id,
+      tripDayId: otherDay.id,
+      position: 0,
+      placeId: point.id,
+    });
     const data = await store.getExplore();
     const collection = data as {
       type: string;
@@ -104,6 +116,14 @@ describe('Explore GeoJSON metadata', () => {
     expect(collection.type).toBe('FeatureCollection');
     const features = collection.features.filter((feature) => feature.properties.tripId === trip.id);
     expect(features).toHaveLength(2);
+    expect(collection.features.some((feature) => feature.properties.tripId === unrelated.id)).toBe(
+      true,
+    );
+    for (const scope of [parent.id, child.id, trip.id]) {
+      const scoped = (await store.getExplore(scope)) as typeof collection;
+      expect(scoped.features).toHaveLength(2);
+      expect(scoped.features).toEqual(expect.arrayContaining(features));
+    }
     const pointFeature = features.find((feature) => feature.properties.kind === 'visit');
     expect(pointFeature?.geometry.coordinates).toEqual([0, 0]);
     expect(pointFeature?.properties.locationConfidence).toBe('confirmed');
@@ -129,6 +149,8 @@ describe('Explore GeoJSON metadata', () => {
     // A distant archived ancestor hides both recorded Points and selected routes.
     await db.update(trips).set({ isArchived: true }).where(eq(trips.id, parent.id));
     const hidden = (await store.getExplore()) as typeof collection;
+    const hiddenScope = (await store.getExplore(child.id)) as typeof collection;
+    expect(hiddenScope.features).toEqual([]);
     expect(hidden.features.filter((feature) => feature.properties.tripId === trip.id)).toEqual([]);
     await db.update(trips).set({ isArchived: false }).where(eq(trips.id, parent.id));
     const restored = (await store.getExplore()) as typeof collection;

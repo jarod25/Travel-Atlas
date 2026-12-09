@@ -63,7 +63,14 @@ test('Switching trips clears stale map selection', async ({ page, request }) => 
     [139.69, 35.68],
   );
 
+  const firstMap = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/v1/explore/geojson?tripId=' + paris.tripId) && response.ok(),
+  );
   await page.goto(`/trips/${paris.tripId}?day=${paris.dayId}`);
+  const firstCollection = await (await firstMap).json();
+  expect(firstCollection.features).toHaveLength(1);
+  expect(firstCollection.features[0].properties.tripId).toBe(paris.tripId);
   await expect(page.locator('.visit-row .visit-title')).toContainText(paris.placeName);
   await expect(page.getByRole('button', { name: 'Fit to content' })).toBeVisible();
 
@@ -71,7 +78,14 @@ test('Switching trips clears stale map selection', async ({ page, request }) => 
   await expect(page.locator('.visit-row.selected')).toHaveCount(1);
 
   // Navigate in the same React session: a page reload would hide the stale-selection bug.
+  const nextMap = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/v1/explore/geojson?tripId=' + tokyo.tripId) && response.ok(),
+  );
   await page.getByLabel('Select trip').selectOption(tokyo.tripId);
+  const nextCollection = await (await nextMap).json();
+  expect(nextCollection.features).toHaveLength(1);
+  expect(nextCollection.features[0].properties.tripId).toBe(tokyo.tripId);
   await expect(page.getByRole('heading', { name: tokyo.title })).toBeVisible();
   await expect(page.locator('.visit-row .visit-title')).toContainText(tokyo.placeName);
   await expect(page.locator('.visit-row.selected')).toHaveCount(0);
