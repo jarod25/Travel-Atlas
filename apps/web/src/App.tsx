@@ -1467,9 +1467,9 @@ export function App() {
           />
           {worldOverview && (
             <p className="map-filter-note">
-              World overview: visit clusters and simplified routes. Zoom in for detailed route tiles,
-              or select a trip for original geometry. Export includes all matching original geometry, not just the
-              region.
+              World overview: visit clusters and simplified routes. Zoom in for detailed route
+              tiles, or select a trip for original geometry. Export includes all matching original
+              geometry, not just the region.
               {overviewCell && (
                 <button onClick={() => setOverviewCell(undefined)}>Back to world overview</button>
               )}
