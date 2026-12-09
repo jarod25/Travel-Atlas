@@ -95,7 +95,7 @@ test('World map uses filtered vector detail and retains the simplified fallback 
     detailMin: 5,
     detailSourceLayer: 'routes',
   });
-  await page.getByLabel('Transport', { exact: true }).selectOption('train');
+  await page.locator('#explore-transport').selectOption('train');
   await expect
     .poll(async () => (await inspect()).template)
     .toBe('atlasroute://{z}/{x}/{y}?transportMode=train');
