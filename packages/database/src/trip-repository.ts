@@ -156,7 +156,16 @@ export async function updateTripWithRevision(
           RETURNING l.id
         )
         UPDATE route_proposals p SET status = 'invalidated', reviewed_at = NOW()
-        WHERE p.status = 'pending' AND p.leg_id IN (SELECT id FROM retired)
+        WHERE p.status = 'pending' AND (
+          p.leg_id IN (SELECT id FROM retired) OR EXISTS (
+            SELECT 1 FROM legs l JOIN visits v1 ON v1.id = l.from_visit_id
+            JOIN visits v2 ON v2.id = l.to_visit_id
+            WHERE l.id = p.leg_id AND (
+              v1.trip_id IN (SELECT id FROM descendants) OR
+              v2.trip_id IN (SELECT id FROM descendants)
+            )
+          )
+        )
       `);
     }
     return { status: 'updated', trip: updated };

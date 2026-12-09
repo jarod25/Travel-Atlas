@@ -1,3 +1,4 @@
+import { lockTripHierarchy, tripActivity } from './trip-activity-guard.js';
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { legs, places, routeProposals, tripDays, trips, visits } from './schema.js';
@@ -27,13 +28,16 @@ export async function appendVisitToDay(
   input: { tripId: string; tripDayId: string; placeId?: string | null },
 ) {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const [trip] = await tx
       .select({ isArchived: trips.isArchived })
       .from(trips)
       .where(eq(trips.id, input.tripId))
       .for('share');
     if (!trip) throw new Error('Trip not found');
-    if (trip.isArchived) throw new Error('Trip is archived');
+    if (trip.isArchived || (await tripActivity(tx, input.tripId)) === 'archived') {
+      throw new Error('Trip is archived');
+    }
 
     const [day] = await tx
       .select({ id: tripDays.id, tripId: tripDays.tripId, isArchived: tripDays.isArchived })
@@ -106,13 +110,16 @@ export async function reorderVisitsInDay(
   input: { tripId: string; tripDayId: string; orderedVisitIds: readonly string[] },
 ) {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const [trip] = await tx
       .select({ isArchived: trips.isArchived })
       .from(trips)
       .where(eq(trips.id, input.tripId))
       .for('share');
     if (!trip) throw new Error('Trip not found');
-    if (trip.isArchived) throw new Error('Trip is archived');
+    if (trip.isArchived || (await tripActivity(tx, input.tripId)) === 'archived') {
+      throw new Error('Trip is archived');
+    }
 
     const [day] = await tx
       .select({ id: tripDays.id, isArchived: tripDays.isArchived })
@@ -261,13 +268,16 @@ export async function archiveVisitFromDay(
   input: { tripId: string; tripDayId: string; visitId: string },
 ) {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const [trip] = await tx
       .select({ isArchived: trips.isArchived })
       .from(trips)
       .where(eq(trips.id, input.tripId))
       .for('share');
     if (!trip) throw new Error('Trip not found');
-    if (trip.isArchived) throw new Error('Trip is archived');
+    if (trip.isArchived || (await tripActivity(tx, input.tripId)) === 'archived') {
+      throw new Error('Trip is archived');
+    }
 
     const [day] = await tx
       .select({ id: tripDays.id, isArchived: tripDays.isArchived })
@@ -366,13 +376,16 @@ export async function restoreVisitToDay(
   input: { tripId: string; tripDayId: string; visitId: string },
 ) {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const [trip] = await tx
       .select({ isArchived: trips.isArchived })
       .from(trips)
       .where(eq(trips.id, input.tripId))
       .for('share');
     if (!trip) throw new Error('Trip not found');
-    if (trip.isArchived) throw new Error('Trip is archived');
+    if (trip.isArchived || (await tripActivity(tx, input.tripId)) === 'archived') {
+      throw new Error('Trip is archived');
+    }
 
     const [day] = await tx
       .select({ isArchived: tripDays.isArchived })
@@ -515,6 +528,7 @@ export async function reassignVisitPlace(
   },
 ): Promise<VisitPlaceEditResult> {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const [trip] = await tx
       .select({ isArchived: trips.isArchived })
       .from(trips)
@@ -528,7 +542,13 @@ export async function reassignVisitPlace(
       .where(and(eq(tripDays.id, input.tripDayId), eq(tripDays.tripId, input.tripId)))
       .for('update');
     if (!day) return { status: 'not_found' };
-    if (trip.isArchived || day.isArchived) return { status: 'archived' };
+    if (
+      trip.isArchived ||
+      day.isArchived ||
+      (await tripActivity(tx, input.tripId)) === 'archived'
+    ) {
+      return { status: 'archived' };
+    }
 
     const [current] = await tx
       .select()

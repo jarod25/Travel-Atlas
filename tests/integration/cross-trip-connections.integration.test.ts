@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createAtlasStore } from '../../packages/database/src/atlas-store';
 import { connectTrips, disconnectTrips } from '../../packages/database/src/cross-trip-connection';
-import { legs, tripDays, trips, visits } from '../../packages/database/src/schema';
+import { legs, routeProposals, tripDays, trips, visits } from '../../packages/database/src/schema';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a disposable integration-test database.');
@@ -18,6 +18,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (tripIds.length) {
+    await db.delete(routeProposals).where(inArray(routeProposals.tripId, tripIds));
     await db.delete(legs).where(inArray(legs.tripId, tripIds));
     for (const id of tripIds.reverse()) await db.delete(trips).where(eq(trips.id, id));
   }
@@ -163,8 +164,22 @@ describe('Cross-trip boundary connections', () => {
     const before = await db.select().from(legs).where(eq(legs.tripId, child.id));
     expect(before).toHaveLength(1);
     expect(before[0].isCurrent).toBe(true);
+    const [proposal] = await db.insert(routeProposals).values({
+      tripId: child.id,
+      legId: before[0].id,
+      fromVisitId: before[0].fromVisitId,
+      toVisitId: before[0].toVisitId,
+    }).returning();
     const archived = await store.editTrip(parent.id, 1, { isArchived: true });
     expect(archived.status).toBe('updated');
+    expect(await store.createDay(child.id, null)).toBeNull();
+    expect(await store.createTrip('Synthetic forbidden grandchild', child.id)).toBeNull();
+    await expect(store.addVisit(child.id, day.id, null)).rejects.toThrow('Trip is archived');
+    expect((await store.editDay(child.id, day.id, 1, '2026-11-04')).status).toBe('archived');
+    expect((await store.archiveDay(child.id, day.id, 1, true)).status).toBe('archived');
+    expect((await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status).toBe('not_found');
+    const [invalidated] = await db.select().from(routeProposals).where(eq(routeProposals.id, proposal.id));
+    expect(invalidated.status).toBe('invalidated');
     const hidden = await db.select().from(legs).where(eq(legs.id, before[0].id));
     expect(hidden[0].isCurrent).toBe(true);
     const restored = await store.editTrip(parent.id, 2, { isArchived: false });
@@ -172,5 +187,6 @@ describe('Cross-trip boundary connections', () => {
     const after = await db.select().from(legs).where(eq(legs.id, before[0].id));
     expect(after[0].isCurrent).toBe(true);
     expect(after[0].id).toBe(before[0].id);
+    expect((await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status).toBe('updated');
   });
 });
