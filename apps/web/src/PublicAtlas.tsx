@@ -75,7 +75,7 @@ export function PublicAtlas() {
             <section aria-label="Selected published feature">
               <h2>{selected.tripLabel}</h2>
               <p>
-                {selected.kind === 'route' ? selected.transportMode ?? 'Route' : 'Visit'} ·
+                {selected.kind === 'route' ? (selected.transportMode ?? 'Route') : 'Visit'} ·
                 Certainty: {selected.locationConfidence ?? selected.confidence}
               </p>
             </section>

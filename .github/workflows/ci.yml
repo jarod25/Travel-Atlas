@@ -55,3 +55,4 @@ jobs:
       - run: pnpm test:e2e
         env:
           ATLAS_E2E_DISPOSABLE: '1'
+      - run: pnpm --filter @travel-atlas/web exec vite build --config vite.public.config.ts

@@ -44,9 +44,11 @@ describe('public static projection', () => {
     const signal = new AbortController().signal;
     const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 404 }));
     await expect(loadPublicMap(signal, transport)).rejects.toThrow('No published map');
-    const oversized = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response('large', { headers: { 'Content-Length': String(16 * 1024 * 1024 + 1) } }),
-    );
+    const oversized = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response('large', { headers: { 'Content-Length': String(16 * 1024 * 1024 + 1) } }),
+      );
     await expect(loadPublicMap(signal, oversized)).rejects.toThrow('16 MiB');
   });
 });
