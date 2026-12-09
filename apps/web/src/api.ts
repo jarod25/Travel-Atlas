@@ -196,7 +196,10 @@ function waitForMapRetry(signal?: AbortSignal | null) {
 }
 
 export class AtlasHttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
     super(message);
   }
 }
