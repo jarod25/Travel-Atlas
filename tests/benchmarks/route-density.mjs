@@ -122,11 +122,13 @@ async function seedCombinedVisits() {
     SELECT count(*) AS visits, pg_database_size(current_database()) AS bytes FROM visits
   `;
   assert.equal(Number(fixture.visits), combinedVisits);
-  console.log(JSON.stringify({
-    mode: 'combined-fixture',
-    visits: Number(fixture.visits),
-    databaseMiB: Number(fixture.bytes) / 1048576,
-  }));
+  console.log(
+    JSON.stringify({
+      mode: 'combined-fixture',
+      visits: Number(fixture.visits),
+      databaseMiB: Number(fixture.bytes) / 1048576,
+    }),
+  );
 }
 
 async function nextMessage(child) {
@@ -270,7 +272,12 @@ try {
     `;
     if (combined) {
       await seedCombinedVisits();
-      await measure('/api/v1/explore/geojson?overview=true', count, 'combined-overview', combinedVisits);
+      await measure(
+        '/api/v1/explore/geojson?overview=true',
+        count,
+        'combined-overview',
+        combinedVisits,
+      );
     } else {
       await measure('/api/v1/explore/geojson?overview=true', count, 'overview');
     }
