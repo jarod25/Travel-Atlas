@@ -70,6 +70,9 @@ function stub(): AtlasStore {
     disconnectDays: async () => ({ status: 'invalid', reason: 'Synthetic conflict' }),
     getExplore: async () => ({ type: 'FeatureCollection', features: [] }),
     getRouteTile: async () => ({ status: 'ok', data: Buffer.from([1, 2, 3]) }),
+    streamExploreExport: async function* () {
+      yield '{"type":"FeatureCollection","features":[]}';
+    },
     close: async () => undefined,
   };
 }
@@ -742,6 +745,33 @@ describe('Display route tile API', () => {
     const app = buildApp(store);
     try {
       expect((await app.inject('/api/v1/explore/routes/tiles/6/32/31')).statusCode).toBe(413);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Exact streaming GeoJSON export API', () => {
+  it('streams one attachment, forwards filters and rejects invalid queries', async () => {
+    const store = stub();
+    const queries: unknown[] = [];
+    store.streamExploreExport = async function* (query) {
+      queries.push(query);
+      yield '{"type":"FeatureCollection","features":[';
+      yield ']}';
+    };
+    const app = buildApp(store);
+    try {
+      const url = '/api/v1/explore/export.geojson';
+      const result = await app.inject(url + '?tripId=' + tripId + '&confidence=estimated');
+      expect(result.statusCode).toBe(200);
+      expect(result.headers['content-type']).toContain('application/geo+json');
+      expect(result.headers['content-disposition']).toContain('attachment');
+      expect(result.headers['cache-control']).toBe('private, no-store');
+      expect(result.json()).toEqual({ type: 'FeatureCollection', features: [] });
+      expect(queries).toEqual([{ tripId, confidence: 'estimated' }]);
+      expect((await app.inject(url + '?tripId=invalid')).statusCode).toBe(400);
+      expect(queries).toHaveLength(1);
     } finally {
       await app.close();
     }

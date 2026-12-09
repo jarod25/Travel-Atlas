@@ -35,6 +35,8 @@ import type { GeoJsonRequest } from './geojson-import.js';
 import { exportArchive } from './archive.js';
 import { rollupTripBounds } from './trip-rollup.js';
 import { getRouteTile } from './route-tiles.js';
+import { streamExploreExport } from './explore-export.js';
+import type { ExploreExportQuery } from './explore-export.js';
 import type { RouteTileQuery, RouteTileResult } from './route-tiles.js';
 
 type ExploreOverview = {
@@ -118,6 +120,7 @@ export interface AtlasStore {
   ): Promise<VisitPlaceEditResult>;
   getExplore(tripId?: string, overview?: ExploreOverview): Promise<unknown>;
   getRouteTile(query: RouteTileQuery): Promise<RouteTileResult>;
+  streamExploreExport(query: ExploreExportQuery, signal?: AbortSignal): AsyncIterable<string>;
   getLegEndpointCoordinates(
     legId: string,
   ): Promise<{ from: [number, number] | null; to: [number, number] | null } | null>;
@@ -562,6 +565,7 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
     disconnectDays: (tripId, fromDayId, toDayId, legId, revision) =>
       disconnectAdjacentDays(db, { tripId, fromDayId, toDayId, legId, revision }),
     getRouteTile: (query) => getRouteTile(db, query),
+    streamExploreExport: (query, signal) => streamExploreExport(client, query, signal),
     getExplore: async (tripId, overview) =>
       db.transaction(
         async (tx) => {

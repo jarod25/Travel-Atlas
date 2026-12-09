@@ -45,7 +45,8 @@ export function registerHeavyReadGate(app: FastifyInstance) {
   app.addHook('onRoute', (route) => {
     if (route.method !== 'GET') return;
     const map = route.url === '/api/v1/explore/geojson';
-    const archive = route.url === '/api/v1/archives/native';
+    const archive =
+      route.url === '/api/v1/archives/native' || route.url === '/api/v1/explore/export.geojson';
     const tile = route.url === '/api/v1/explore/routes/tiles/:z/:x/:y';
     if (!map && !archive && !tile) return;
     const handler = route.handler;

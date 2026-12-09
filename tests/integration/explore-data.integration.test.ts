@@ -200,6 +200,60 @@ describe('Explore GeoJSON metadata', () => {
     expect(exact.features.filter((feature) => feature.properties.kind === 'visit')).toHaveLength(2);
     expect(exact.features.find((feature) => feature.properties.kind === 'route')).toEqual(route);
 
+    const exportStore = createAtlasStore(url, 1);
+    async function collect(query: Parameters<typeof exportStore.streamExploreExport>[0]) {
+      let json = '';
+      for await (const chunk of exportStore.streamExploreExport(query)) json += chunk;
+      return JSON.parse(json) as typeof collection;
+    }
+    try {
+      const streamed = await collect({ tripId: trip.id });
+      expect(streamed.features).toHaveLength(exact.features.length);
+      expect(streamed.features).toEqual(expect.arrayContaining(exact.features));
+      expect((await collect({ tripId: trip.id, confidence: 'confirmed' })).features).toEqual(
+        expect.arrayContaining(
+          exact.features.filter((feature) => feature.properties.kind === 'visit'),
+        ),
+      );
+      expect((await collect({ tripId: trip.id, transportMode: 'train' })).features).toEqual([
+        route,
+      ]);
+      expect((await collect({ tripId: trip.id, fromDate: '2026-09-13' })).features).toEqual([]);
+
+      // Snapshot established by the first Point batch; a concurrent write must not leak into routes.
+      const cursor = exportStore.streamExploreExport({ tripId: trip.id })[Symbol.asyncIterator]();
+      let json = (await cursor.next()).value as string;
+      json += (await cursor.next()).value;
+      try {
+        await db.execute(sql`
+          UPDATE route_versions SET geometry = ST_GeomFromText('LINESTRING(0 0,0.2 0.5,0 1)',4326)
+          WHERE id = ${version.id}::uuid
+        `);
+        for (let part = await cursor.next(); !part.done; part = await cursor.next()) {
+          json += part.value;
+        }
+        expect((JSON.parse(json) as typeof collection).features).toEqual(
+          expect.arrayContaining(exact.features),
+        );
+      } finally {
+        await cursor.return?.();
+        await db.execute(sql`
+          UPDATE route_versions SET geometry = ST_GeomFromText('LINESTRING(0 0,0.001 0.5,0 1)',4326)
+          WHERE id = ${version.id}::uuid
+        `);
+      }
+
+      const abandonedStream = exportStore.streamExploreExport({ tripId: trip.id });
+      const abandoned = abandonedStream[Symbol.asyncIterator]();
+      await abandoned.next();
+      await abandoned.next();
+      await abandoned.return?.();
+      // Only one connection: successful read proves the abandoned cursor released it.
+      expect((await collect({ tripId: trip.id })).features).toHaveLength(exact.features.length);
+    } finally {
+      await exportStore.close();
+    }
+
     const cacheRows = await db.execute(sql`
       SELECT ST_NPoints(geometry)::int AS points FROM route_display_overview
       WHERE route_version_id = ${version.id}::uuid
