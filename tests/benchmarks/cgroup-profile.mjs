@@ -79,7 +79,8 @@ async function seed(from, to) {
   await sql`ANALYZE`;
 }
 
-async function run() {
+async function run(semiSpace) {
+  const profile = 'heap256-semi' + semiSpace;
   const name = 'atlas-api-budget-' + process.pid;
   const directory = await mkdtemp(join(tmpdir(), 'atlas-cgroup-'));
   const file = join(directory, 'archive.json');
@@ -107,7 +108,7 @@ async function run() {
       '--env',
       'ATLAS_BENCH_DISPOSABLE',
       '--env',
-      'NODE_OPTIONS=--max-old-space-size=256 --max-semi-space-size=4',
+      'NODE_OPTIONS=--max-old-space-size=256 --max-semi-space-size=' + semiSpace,
       'node:24-bookworm',
       'node',
       'tests/benchmarks/cgroup-server.mjs',
@@ -135,12 +136,14 @@ async function run() {
   async function sample(phase, started, bytes = 0) {
     child.stdin.write('metrics\n');
     const metric = await readMetric('metrics');
-    console.log(JSON.stringify({ phase, bytes, ms: performance.now() - started, ...metric }));
+    console.log(
+      JSON.stringify({ profile, phase, bytes, ms: performance.now() - started, ...metric }),
+    );
     return metric;
   }
   try {
     const ready = await readMetric('ready');
-    console.log(JSON.stringify({ phase: 'startup', ...ready }));
+    console.log(JSON.stringify({ profile, phase: 'startup', ...ready }));
     const [ids] = await sql`
       SELECT md5('bench-trip-1')::uuid AS trip, md5('bench-day-1')::uuid AS day
     `;
@@ -193,7 +196,7 @@ async function run() {
       }),
     );
     assert.equal(state.OOMKilled, false);
-    console.log(JSON.stringify({ phase: 'complete', oomKilled: state.OOMKilled }));
+    console.log(JSON.stringify({ profile, phase: 'complete', oomKilled: state.OOMKilled }));
   } finally {
     child.stdin.destroy();
     try {
@@ -215,7 +218,7 @@ try {
   assert.equal(guard.name, 'atlas_benchmark');
   assert.equal(Number(guard.existing), 0);
   await seed(1, 1000);
-  await run();
+  for (const semiSpace of [4, 16]) await run(semiSpace);
 } finally {
   await sql.end();
 }
