@@ -28,8 +28,12 @@ jobs:
       - name: Profile independent health-only and full API processes
         run: |
           set -euo pipefail
-          node --expose-gc tests/benchmarks/startup-profile.mjs health | tee startup-health.jsonl
-          node --expose-gc tests/benchmarks/startup-profile.mjs full | tee startup-full.jsonl
+          ATLAS_PROFILE_LABEL=diagnostic node --expose-gc tests/benchmarks/startup-profile.mjs health --gc | tee startup-health.jsonl
+          ATLAS_PROFILE_LABEL=diagnostic node --expose-gc tests/benchmarks/startup-profile.mjs full --gc | tee startup-full.jsonl
+          ATLAS_PROFILE_LABEL=default node tests/benchmarks/startup-profile.mjs full | tee startup-default.jsonl
+          ATLAS_PROFILE_LABEL=heap256 node --max-old-space-size=256 tests/benchmarks/startup-profile.mjs full | tee startup-heap256.jsonl
+          ATLAS_PROFILE_LABEL=heap256-semi4 node --max-old-space-size=256 --max-semi-space-size=4 tests/benchmarks/startup-profile.mjs full | tee startup-heap256-semi4.jsonl
+          ATLAS_PROFILE_LABEL=heap128-semi4 node --max-old-space-size=128 --max-semi-space-size=4 tests/benchmarks/startup-profile.mjs full | tee startup-heap128-semi4.jsonl
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
