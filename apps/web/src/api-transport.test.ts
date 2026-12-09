@@ -20,9 +20,8 @@ describe('Atlas API transports', () => {
   });
 
   it('propagates a custom transport refusal without falling back to the network', async () => {
-    const transport = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({ error: 'Unavailable in demo' }, { status: 403 }),
-    );
+    const response = Response.json({ error: 'Unavailable in demo' }, { status: 403 });
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(response);
     const client = createAtlasApi(transport);
     const globalFetch = vi.spyOn(globalThis, 'fetch');
     try {
