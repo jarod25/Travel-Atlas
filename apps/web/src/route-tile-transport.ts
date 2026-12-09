@@ -37,7 +37,9 @@ type Pending = {
 };
 
 /** One in-flight route tile across maps; do not flood the shared API read gate. */
-export function createRouteTileLoader(transport: typeof fetch = (input, init) => fetch(input, init)) {
+export function createRouteTileLoader(
+  transport: typeof fetch = (input, init) => fetch(input, init),
+) {
   const queue: Pending[] = [];
   let active = false;
   function drain() {
@@ -51,7 +53,10 @@ export function createRouteTileLoader(transport: typeof fetch = (input, init) =>
       drain();
     });
   }
-  return (request: { url: string }, controller: AbortController): Promise<{ data: ArrayBuffer }> => {
+  return (
+    request: { url: string },
+    controller: AbortController,
+  ): Promise<{ data: ArrayBuffer }> => {
     const signal = controller.signal;
     if (signal.aborted) return Promise.reject(signal.reason);
     const suffix = request.url.slice(scheme.length);
