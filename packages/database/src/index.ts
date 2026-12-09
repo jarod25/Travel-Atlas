@@ -40,3 +40,4 @@ export { ArchiveError, archiveLimit, inspectArchive } from './archive.js';
 export type { PortableArchive } from './archive.js';
 export { validRouteTile } from './route-tiles.js';
 export type { RouteTileQuery, RouteTileResult } from './route-tiles.js';
+export type { ExploreExportQuery } from './explore-export.js';
