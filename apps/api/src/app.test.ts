@@ -69,6 +69,7 @@ function stub(): AtlasStore {
     disconnectTrips: async () => ({ status: 'invalid', reason: 'Synthetic conflict' }),
     disconnectDays: async () => ({ status: 'invalid', reason: 'Synthetic conflict' }),
     getExplore: async () => ({ type: 'FeatureCollection', features: [] }),
+    getRouteTile: async () => ({ status: 'ok', data: Buffer.from([1, 2, 3]) }),
     close: async () => undefined,
   };
 }
@@ -703,6 +704,44 @@ describe('Heavy read admission budget', () => {
     try {
       expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(500);
       expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Display route tile API', () => {
+  it('validates tile indices and filters and serves binary data without public caching', async () => {
+    const store = stub();
+    const queries: unknown[] = [];
+    store.getRouteTile = async (query) => {
+      queries.push(query);
+      return { status: 'ok', data: Buffer.from([1, 2, 3]) };
+    };
+    const app = buildApp(store);
+    try {
+      const url = '/api/v1/explore/routes/tiles/6/32/31';
+      const response = await app.inject(url + '?confidence=estimated&tripId=' + tripId);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('application/vnd.mapbox-vector-tile');
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.rawPayload).toEqual(Buffer.from([1, 2, 3]));
+      expect(queries).toEqual([{ z: 6, x: 32, y: 31, tripId, confidence: 'estimated' }]);
+      expect((await app.inject('/api/v1/explore/routes/tiles/6/64/0')).statusCode).toBe(400);
+      expect((await app.inject('/api/v1/explore/routes/tiles/4/0/0')).statusCode).toBe(400);
+      expect((await app.inject(url + '?confidence=invalid')).statusCode).toBe(400);
+      expect(queries).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses oversized tiles instead of sending silently truncated geometry', async () => {
+    const store = stub();
+    store.getRouteTile = async () => ({ status: 'too_large' });
+    const app = buildApp(store);
+    try {
+      expect((await app.inject('/api/v1/explore/routes/tiles/6/32/31')).statusCode).toBe(413);
     } finally {
       await app.close();
     }
