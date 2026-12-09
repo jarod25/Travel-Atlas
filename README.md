@@ -2,7 +2,7 @@
 
 **Travel Atlas** is an open-standards-based, full-stack geospatial application for reconstructing, organizing, and visualizing travel histories. The project combines interactive maps, multimodal route modeling, chronological trip management, and geographic data provenance.
 
-> **Status:** Explore, Trip Editor and Lot 4 provider routing are implemented. Real public-provider end-to-end acceptance remains separate from automated tests. Lot 5 GeoJSON exchange and native backup/restore are implemented for local use; GPS recording, authentication and deployment remain future work.
+> **Status:** The MVP-0 candidate on `develop` includes Explore, Trip Editor, provider routing, GeoJSON exchange, native backup/restore, owner authentication, a reviewed public projection and an isolated browser-only demo. Live provider and physical-device acceptance, the final release gate and actual VPS deployment remain outstanding. GPS recording is outside this increment. See the [release checklist](docs/MVP0_RELEASE_CHECKLIST.md).
 
 ## Project goals
 
@@ -22,7 +22,7 @@
 | Web client      | React, TypeScript, Vite                              |
 | API             | Fastify, TypeScript                                  |
 | Database        | PostgreSQL, PostGIS, Drizzle ORM                     |
-| Interactive map | MapLibre GL JS (CDN-loaded); OpenFreeMap tiles       |
+| Interactive map | MapLibre GL JS (bundled); OpenFreeMap tiles          |
 | Data exchange   | GeoJSON and portable native backups; GPX later       |
 | Quality         | Vitest, TypeScript, ESLint, Prettier, GitHub Actions |
 | Workspace       | pnpm monorepo                                        |
@@ -42,7 +42,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-The web development server starts on Vite's default local port (normally `5173`), and the API listens on `127.0.0.1:3001`. The API exposes `GET /health`. The local Docker Compose service provides PostgreSQL/PostGIS using **development-only** credentials; migrations must be applied before starting. No personal travel data is seeded. The API loads `apps/api/.env` automatically; an explicit shell `DATABASE_URL` takes precedence. The real `.env` is ignored by Git. Do not put production secrets into the example. Map tiles and the current MapLibre CDN bundle require network access. Playwright Chromium browser acceptance runs in CI using synthetic test data; physical Android acceptance remains outstanding. See [database guide](docs/DATABASE.md) for setup.
+The web development server starts on Vite's default local port (normally `5173`), and the API listens on `127.0.0.1:3001`. The API exposes `GET /health`. The local Docker Compose service provides PostgreSQL/PostGIS using **development-only** credentials; migrations must be applied before starting. No personal travel data is seeded. The API loads `apps/api/.env` automatically; an explicit shell `DATABASE_URL` takes precedence. The real `.env` is ignored by Git. Do not put production secrets into the example. MapLibre is bundled locally; external basemap tiles still require network access. Playwright Chromium browser acceptance runs in CI using synthetic test data; physical Android acceptance remains outstanding. See [database guide](docs/DATABASE.md) for setup.
 
 Quality checks:
 
@@ -67,7 +67,7 @@ Stop `pnpm dev` with Ctrl+C, and use `docker compose -f infrastructure/docker/co
 
 ## Feasibility findings (verified scope)
 
-Local feasibility tests performed on November 3, 2026 subsequently succeeded on the user's PC: PostgreSQL 18 / PostGIS 3.6.2 and Drizzle geometry round-trips (LineString, MultiLineString, SRID 4326, GeoJSON, null geometry, distances and type constraints) passed. OpenRailRouting returned HTTP 200 for **both** `tgv_all` routes: Belfort-Montbéliard TGV → Strasbourg (754 points, 151,001.72 m) and Strasbourg → CDG 2 TGV (1,890 points, 418,097.822 m). The geometries were inspected and judged plausible by the user; they remain **estimated** network routes, not confirmed historical GPS tracks. Earlier DNS `EAI_AGAIN` failures occurred in a different analysis environment and were superseded by these successful local tests. These feasibility results do **not** mean the Lot 4 routing adapters are integrated with the Lot 3 application.
+Local feasibility tests performed on November 3, 2026 subsequently succeeded on the user's PC: PostgreSQL 18 / PostGIS 3.6.2 and Drizzle geometry round-trips (LineString, MultiLineString, SRID 4326, GeoJSON, null geometry, distances and type constraints) passed. OpenRailRouting returned HTTP 200 for **both** `tgv_all` routes: Belfort-Montbéliard TGV → Strasbourg (754 points, 151,001.72 m) and Strasbourg → CDG 2 TGV (1,890 points, 418,097.822 m). The geometries were inspected and judged plausible by the user; they remain **estimated** network routes, not confirmed historical GPS tracks. Earlier DNS `EAI_AGAIN` failures occurred in a different analysis environment and were superseded by these successful local tests. These feasibility results are separate from the now-implemented Lot 4 routing adapters and do not establish successful live end-to-end acceptance.
 
 ## Development workflow
 

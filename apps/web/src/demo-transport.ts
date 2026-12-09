@@ -1,6 +1,21 @@
 import type { Feature, LegRow, Place, Trip, TripDay, VisitRow } from './api';
 
 const limit = 500;
+const legHistoryLimit = 1500;
+const transportModes = new Set([
+  'walking',
+  'hiking',
+  'cycling',
+  'train',
+  'metro',
+  'tram',
+  'car',
+  'bus',
+  'taxi',
+  'plane',
+  'boat',
+  'ferry',
+]);
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 const unavailable = () =>
   json({ error: 'This operation is unavailable in the temporary demo.' }, 403);
@@ -14,7 +29,10 @@ function name(value: unknown): value is string {
 }
 
 function date(value: unknown): value is string | null {
-  return value === null || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value));
+  if (value === null) return true;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
 function point(value: unknown): value is [number, number] {
@@ -129,6 +147,22 @@ export function createDemoTransport(): typeof fetch {
     return { visit, draftLeg };
   }
 
+  function historySize() {
+    return [...legs.values()].reduce((count, list) => count + list.length, 0);
+  }
+
+  function currentLegs(day: TripDay) {
+    const ordered = visits.get(day.id)!;
+    const byPair = new Map(
+      legs.get(day.id)!.map((leg) => [leg.fromVisitId + ':' + leg.toVisitId, leg]),
+    );
+    return ordered.slice(1).map((visit, index) => {
+      const leg = byPair.get(ordered[index].id + ':' + visit.id);
+      if (!leg) throw new Error('Missing demo Leg');
+      return leg;
+    });
+  }
+
   function currentVisit(visit: VisitRow): VisitRow {
     const place = places.find((item) => item.id === visit.placeId);
     return { ...visit, placeName: place?.name ?? null, placeLocation: place?.location ?? null };
@@ -233,7 +267,7 @@ export function createDemoTransport(): typeof fetch {
     }
 
     if (path[0] === 'legs') {
-      const leg = [...legs.values()].flat().find((item) => item.id === path[1]);
+      const leg = days.flatMap(currentLegs).find((item) => item.id === path[1]);
       if (!leg) return missing();
       if (path.length === 3 && path[2] === 'routes' && method === 'GET') {
         return json({ selectedVersionId: null, proposals: [], versions: [] });
@@ -251,10 +285,17 @@ export function createDemoTransport(): typeof fetch {
           )
         )
           return unavailable();
-        if (body.transportMode !== null && !name(body.transportMode)) return invalid();
-        if (!certainty(body.transportConfidence)) return invalid();
-        leg.transportMode = body.transportMode;
-        leg.transportConfidence = body.transportConfidence;
+        if (
+          body.transportMode !== undefined &&
+          body.transportMode !== null &&
+          (typeof body.transportMode !== 'string' || !transportModes.has(body.transportMode))
+        )
+          return invalid();
+        if (body.transportConfidence !== undefined && !certainty(body.transportConfidence))
+          return invalid();
+        if (body.transportMode !== undefined) leg.transportMode = body.transportMode;
+        if (body.transportConfidence !== undefined)
+          leg.transportConfidence = body.transportConfidence;
         leg.revision++;
         return json(leg);
       }
@@ -310,7 +351,7 @@ export function createDemoTransport(): typeof fetch {
       return json({
         day,
         visits: visits.get(day.id)!.map(currentVisit),
-        legs: legs.get(day.id),
+        legs: currentLegs(day),
         crossDayLegs: [],
       });
     }
@@ -320,7 +361,54 @@ export function createDemoTransport(): typeof fetch {
       if (placeId !== null && !places.some((place) => place.id === placeId)) return invalid();
       if ([...visits.values()].reduce((count, list) => count + list.length, 0) >= limit)
         return full();
+      if (visits.get(day.id)!.length > 0 && historySize() >= legHistoryLimit) return full();
       return json(addVisit(day, placeId as string | null), 201);
+    }
+    if (path.length === 5 && path[4] === 'reorder' && method === 'POST') {
+      const list = visits.get(day.id)!;
+      const ids = body.visitIds;
+      const byId = new Map(list.map((visit) => [visit.id, visit]));
+      if (
+        !Array.isArray(ids) ||
+        ids.length !== list.length ||
+        new Set(ids).size !== ids.length ||
+        ids.some((id) => typeof id !== 'string' || !byId.has(id))
+      )
+        return invalid();
+      const next = ids.map((id) => byId.get(id)!);
+      const history = legs.get(day.id)!;
+      const existing = new Set(history.map((leg) => leg.fromVisitId + ':' + leg.toVisitId));
+      const missingPairs = next.slice(1).filter((visit, index) => {
+        return !existing.has(next[index].id + ':' + visit.id);
+      });
+      if (historySize() + missingPairs.length > legHistoryLimit) return full();
+      for (let index = 1; index < next.length; index++) {
+        const from = next[index - 1].id;
+        const to = next[index].id;
+        if (!existing.has(from + ':' + to)) history.push(newLeg(trip.id, from, to));
+      }
+      next.forEach((visit, index) => {
+        if (visit.position !== index) {
+          visit.position = index;
+          visit.revision++;
+        }
+      });
+      visits.set(day.id, next);
+      return json({ updated: true });
+    }
+    if (path.length === 6 && path[4] === 'visits' && method === 'PATCH') {
+      const visit = visits.get(day.id)!.find((item) => item.id === path[5]);
+      if (!visit) return missing();
+      if (revision !== '"' + visit.revision + '"') return conflict();
+      const placeId = body.placeId;
+      if (
+        placeId !== null &&
+        (typeof placeId !== 'string' || !places.some((place) => place.id === placeId))
+      )
+        return invalid();
+      visit.placeId = placeId;
+      visit.revision++;
+      return json(currentVisit(visit));
     }
     return unavailable();
   };
