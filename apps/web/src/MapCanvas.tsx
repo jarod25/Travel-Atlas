@@ -3,6 +3,10 @@ import type { FeatureCollection } from './api';
 import { createGeographicBoundsCalculator } from './map-bounds';
 import type { MapBounds } from './map-bounds';
 import { loadRouteTile, routeTileMinZoom, routeTileProtocol } from './route-tile-transport';
+import { colorExpression } from './map-colors';
+import type { ColorMode } from './map-colors';
+
+export type { ColorMode } from './map-colors';
 
 const moduleUrl = 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
 const styleUrl = 'https://tiles.openfreemap.org/styles/liberty';
@@ -45,57 +49,6 @@ const tileVisitId = 'atlas-visit-detail';
 const tileClusterId = 'atlas-cluster-detail';
 const tileCountId = 'atlas-count-detail';
 const overviewPointLayers = ['atlas-visits', 'atlas-overview-clusters', 'atlas-overview-counts'];
-
-export type ColorMode = 'trip' | 'transport';
-const palette = ['#23617c', '#c16a3b', '#3c8765', '#71549b', '#bc5d75', '#b38b36'];
-
-function colorExpression(data: FeatureCollection, colorBy: ColorMode): unknown {
-  if (colorBy === 'transport') {
-    return [
-      'match',
-      ['get', 'transportMode'],
-      'walking',
-      '#31937b',
-      'hiking',
-      '#498c3d',
-      'cycling',
-      '#5a9f5f',
-      'train',
-      '#b56536',
-      'metro',
-      '#9a5b9f',
-      'tram',
-      '#b58a39',
-      'car',
-      '#52739a',
-      'bus',
-      '#6a8a9c',
-      'taxi',
-      '#aa7a61',
-      'plane',
-      '#507fc2',
-      'boat',
-      '#498fa2',
-      'ferry',
-      '#5399a8',
-      '#657889',
-    ];
-  }
-  const trips = [
-    ...new Set(
-      data.features
-        .map((feature) => feature.properties.tripId)
-        .filter((id): id is string => typeof id === 'string'),
-    ),
-  ].sort();
-  if (trips.length === 0) return '#23617c';
-  return [
-    'match',
-    ['get', 'tripId'],
-    ...trips.flatMap((id, index) => [id, palette[index % palette.length]]),
-    '#657889',
-  ];
-}
 
 export function MapCanvas({
   data,
@@ -185,13 +138,13 @@ export function MapCanvas({
   useEffect(() => {
     latestColor.current = colorBy;
     if (map.current && loaded) {
-      const color = colorExpression(data, colorBy);
+      const color = colorExpression(colorBy);
       map.current.setPaintProperty('atlas-routes', 'line-color', color);
       if (map.current.getLayer(tileLayerId)) {
         map.current.setPaintProperty(tileLayerId, 'line-color', color);
       }
     }
-  }, [data, colorBy, loaded]);
+  }, [colorBy, loaded]);
 
   useEffect(() => {
     const instance = map.current;
@@ -211,7 +164,7 @@ export function MapCanvas({
         'source-layer': 'routes',
         minzoom: routeTileMinZoom,
         paint: {
-          'line-color': colorExpression(latest.current, latestColor.current),
+          'line-color': colorExpression(latestColor.current),
           'line-width': 4,
           'line-opacity': 0.85,
         },
@@ -330,7 +283,7 @@ export function MapCanvas({
             source: 'atlas',
             filter: ['==', ['get', 'kind'], 'route'],
             paint: {
-              'line-color': colorExpression(latest.current, latestColor.current),
+              'line-color': colorExpression(latestColor.current),
               'line-width': 4,
               'line-opacity': 0.85,
             },
