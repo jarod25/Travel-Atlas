@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { archiveExceedsSize } from './archive-size.js';
 
 // Static allowlist: no settings, connection strings, migration ledger or PostGIS system tables.
 export const archiveTables = [
@@ -125,9 +126,6 @@ export function validateArchive(value: unknown): PortableArchive {
   ) {
     throw new ArchiveError('Unsupported or incomplete archive manifest');
   }
-  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > archiveLimit) {
-    throw new ArchiveError('Archive exceeds the 64 MiB limit');
-  }
   for (const [index, table] of archiveTables.entries()) {
     const entry: unknown = manifest.tables[index];
     const data = value.tables[table];
@@ -137,8 +135,20 @@ export function validateArchive(value: unknown): PortableArchive {
       entry.name !== table ||
       typeof data !== 'string' ||
       !Number.isSafeInteger(entry.rows) ||
-      entry.sha256 !== digest(data)
+      typeof entry.sha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(entry.sha256)
     ) {
+      throw new ArchiveError('Invalid manifest or checksum for ' + table);
+    }
+  }
+  const archive = value as PortableArchive;
+  if (archiveExceedsSize(archive.manifest, archive.tables, archiveLimit)) {
+    throw new ArchiveError('Archive exceeds the 64 MiB limit');
+  }
+  for (const [index, table] of archiveTables.entries()) {
+    const entry = archive.manifest.tables[index];
+    const data = archive.tables[table];
+    if (entry.sha256 !== digest(data)) {
       throw new ArchiveError('Invalid manifest or checksum for ' + table);
     }
     const rows = parseRows(data);
@@ -162,7 +172,7 @@ export function validateArchive(value: unknown): PortableArchive {
       }
     }
   }
-  return value as PortableArchive;
+  return archive;
 }
 
 /** This checks the envelope and checksums, not relational restore compatibility. */
