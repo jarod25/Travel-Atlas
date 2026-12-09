@@ -12,7 +12,8 @@ export function archiveExceedsSize(
     bytes += Buffer.byteLength(JSON.stringify(name), 'utf8') + 3 + (first ? 0 : 1);
     first = false;
     if (bytes > limit) return true;
-    for (let start = 0; start < data.length; ) {
+    let start = 0;
+    while (start < data.length) {
       let end = Math.min(start + chunkSize, data.length);
       // A surrogate pair must stay in one chunk to retain JSON.stringify's encoding.
       const last = data.charCodeAt(end - 1);
