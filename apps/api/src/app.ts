@@ -1,4 +1,6 @@
 import Fastify from 'fastify';
+import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import { registerHeavyReadGate } from './heavy-read-gate.js';
 import {
   ArchiveError,
@@ -1261,6 +1263,60 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
         confidence,
         cell: region,
       });
+    },
+  );
+  app.get<{
+    Querystring: {
+      tripId?: string;
+      fromDate?: string;
+      toDate?: string;
+      transportMode?: string;
+      confidence?: string;
+    };
+  }>(
+    '/api/v1/explore/export.geojson',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            tripId: uuid,
+            fromDate: { type: 'string', format: 'date' },
+            toDate: { type: 'string', format: 'date' },
+            transportMode: { type: 'string', maxLength: 32 },
+            confidence: { type: 'string', enum: ['confirmed', 'estimated', 'unknown'] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]);
+      const stream = Readable.from(store.streamExploreExport(request.query, signal), {
+        objectMode: false,
+        highWaterMark: 64 * 1024,
+        signal,
+      });
+      const abort = () => {
+        if (!reply.raw.writableFinished) controller.abort();
+      };
+      reply.raw.once('close', abort);
+      const completion = finished(stream, { cleanup: true });
+      reply
+        .header('Cache-Control', 'private, no-store')
+        .header('Content-Disposition', 'attachment; filename="travel-atlas-visible.geojson"')
+        .type('application/geo+json')
+        .send(stream);
+      try {
+        // Keep the heavy read slot until cursor cleanup completes, even on disconnect.
+        await completion;
+      } catch {
+        // Fastify owns stream error handling (including partial HTTP responses).
+      } finally {
+        reply.raw.off('close', abort);
+      }
+      return reply;
     },
   );
   // Vector route tiles are display-only; retain the existing exact GeoJSON API.
