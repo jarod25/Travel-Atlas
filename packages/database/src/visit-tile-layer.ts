@@ -22,16 +22,11 @@ export function visitTileLayer(query: {
   return sql`
     , point_bounds AS (
       SELECT tile, ST_Transform(tile, 4326) AS geographic FROM bounds
-    ), visit_positions AS (
-      SELECT v.id AS visit_id, v.trip_id,
-        ST_Transform(p.location, 3857) AS projected
+    ), point_places AS MATERIALIZED (
+      SELECT p.id, ST_Transform(p.location, 3857) AS projected
       FROM point_bounds b
       JOIN places p ON p.location && b.geographic
-      JOIN visits v ON v.place_id = p.id
-      JOIN trip_days td ON td.id = v.trip_day_id
-      WHERE NOT v.is_archived AND NOT td.is_archived
-        AND v.trip_id IN (SELECT id FROM scoped_trips)
-        AND ST_X(p.location) >= ST_XMin(b.geographic)
+      WHERE ST_X(p.location) >= ST_XMin(b.geographic)
         AND ST_Y(p.location) >= ST_YMin(b.geographic)
         AND (
           ST_X(p.location) < ST_XMax(b.geographic)
@@ -41,23 +36,37 @@ export function visitTileLayer(query: {
           ST_Y(p.location) < ST_YMax(b.geographic)
           OR (${y === 0} AND ST_Y(p.location) <= ST_YMax(b.geographic))
         )
+        ${confidence ? sql`AND p.location_confidence = ${confidence}` : sql``}
+    ), visit_counts AS MATERIALIZED (
+      SELECT v.place_id, count(*) AS point_count,
+        min(v.id::text) AS singleton_id,
+        min(v.trip_id::text) AS first_trip_id, max(v.trip_id::text) AS last_trip_id
+      FROM point_places p
+      JOIN visits v ON v.place_id = p.id
+      JOIN trip_days td ON td.id = v.trip_day_id
+      WHERE NOT v.is_archived AND NOT td.is_archived
+        AND v.trip_id IN (SELECT id FROM scoped_trips)
         ${fromDate ? sql`AND td.local_date >= ${fromDate}::date` : sql``}
         ${toDate ? sql`AND td.local_date <= ${toDate}::date` : sql``}
-        ${confidence ? sql`AND p.location_confidence = ${confidence}` : sql``}
+      GROUP BY v.place_id
     ), visit_buckets AS (
-      SELECT gx, gy, count(*) AS point_count,
-        avg(px) AS px, avg(py) AS py, min(visit_id::text)::uuid AS singleton_id,
-        CASE WHEN min(trip_id::text) = max(trip_id::text)
-          THEN min(trip_id::text) ELSE NULL END AS trip_id
+      SELECT gx, gy, sum(point_count) AS point_count,
+        sum(px * point_count) / sum(point_count)::double precision AS px,
+        sum(py * point_count) / sum(point_count)::double precision AS py,
+        min(singleton_id)::uuid AS singleton_id,
+        CASE WHEN min(first_trip_id) = max(last_trip_id)
+          THEN min(first_trip_id) ELSE NULL END AS trip_id
       FROM (
-        SELECT visit_id, trip_id, ST_X(projected) AS px, ST_Y(projected) AS py,
+        SELECT c.point_count, c.singleton_id, c.first_trip_id, c.last_trip_id,
+          ST_X(projected) AS px, ST_Y(projected) AS py,
           LEAST(${grid - 1}, GREATEST(0, FLOOR(
             (ST_X(projected) - ST_XMin(tile)) / (ST_XMax(tile) - ST_XMin(tile)) * ${grid}
           )))::int AS gx,
           LEAST(${grid - 1}, GREATEST(0, FLOOR(
             (ST_Y(projected) - ST_YMin(tile)) / (ST_YMax(tile) - ST_YMin(tile)) * ${grid}
           )))::int AS gy
-        FROM visit_positions CROSS JOIN point_bounds
+        FROM point_places p JOIN visit_counts c ON c.place_id = p.id
+        CROSS JOIN point_bounds
       ) mapped GROUP BY gx, gy
     ), visit_encoded AS (
       SELECT CASE WHEN a.point_count = 1 THEN 'visit' ELSE 'cluster' END AS kind,
