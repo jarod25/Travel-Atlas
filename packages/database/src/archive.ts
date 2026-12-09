@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { archiveExceedsSize } from './archive-size.js';
+import { jsonRecordRows } from './archive-rows.js';
 
 // Static allowlist: no settings, connection strings, migration ledger or PostGIS system tables.
 export const archiveTables = [
@@ -61,6 +62,14 @@ function exactKeys(value: Record<string, unknown>, names: string[]) {
 
 function qualified(table: ArchiveTable | 'app_settings') {
   return sql`public.${sql.identifier(table)}`;
+}
+
+function* archiveRows(data: string): Generator<Record<string, unknown>> {
+  try {
+    yield* jsonRecordRows(data);
+  } catch {
+    throw new ArchiveError('Invalid table JSON: expected an array of records');
+  }
 }
 
 function parseRows(data: string): Record<string, unknown>[] {
@@ -151,15 +160,20 @@ export function validateArchive(value: unknown): PortableArchive {
     if (entry.sha256 !== digest(data)) {
       throw new ArchiveError('Invalid manifest or checksum for ' + table);
     }
-    const rows = parseRows(data);
-    if (rows.length !== entry.rows) throw new ArchiveError('Row count mismatch for ' + table);
-    if (table === 'media_assets' && rows.length) {
-      throw new ArchiveError('Media file storage is not supported by archive version 1');
+    if (table === 'trips') {
+      const rows = parseRows(data);
+      if (rows.length !== entry.rows) throw new ArchiveError('Row count mismatch for ' + table);
+      validateHierarchy(rows);
+      continue;
     }
-    if (table === 'trips') validateHierarchy(rows);
     const column = geometryColumns[table];
-    if (column) {
-      for (const row of rows) {
+    let count = 0;
+    for (const row of archiveRows(data)) {
+      count++;
+      if (table === 'media_assets') {
+        throw new ArchiveError('Media file storage is not supported by archive version 1');
+      }
+      if (column) {
         const geometry = row[column];
         if (
           geometry !== null &&
@@ -171,6 +185,7 @@ export function validateArchive(value: unknown): PortableArchive {
         }
       }
     }
+    if (count !== entry.rows) throw new ArchiveError('Row count mismatch for ' + table);
   }
   return archive;
 }

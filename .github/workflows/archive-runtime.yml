@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - 'tests/benchmarks/workload.mjs'
+      - 'packages/database/src/archive.ts'
+      - 'packages/database/src/archive-rows.ts'
       - '.github/workflows/archive-runtime.yml'
 
 permissions:
