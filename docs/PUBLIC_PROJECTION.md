@@ -8,9 +8,7 @@ API process or making database queries.
 Select exact active Trip IDs and **public labels** in a private JSON file:
 
 ```json
-[
-  { "tripId": "11111111-1111-4111-8111-111111111111", "label": "Public trip label" }
-]
+[{ "tripId": "11111111-1111-4111-8111-111111111111", "label": "Public trip label" }]
 ```
 
 The ID above is an example, not a real trip. Parent selection does not include

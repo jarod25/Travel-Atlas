@@ -51,9 +51,9 @@ it('requires explicit selection and rejects duplicate or malformed entries', () 
   const id = '11111111-1111-4111-8111-111111111111';
   expect(() => preparePublicSelection([])).toThrow('Select');
   expect(() => preparePublicSelection([{ tripId: id, label: ' ' }])).toThrow('Invalid');
-  expect(() =>
-    preparePublicSelection([{ tripId: id, label: 'Public', private: true }]),
-  ).toThrow('Invalid');
+  expect(() => preparePublicSelection([{ tripId: id, label: 'Public', private: true }])).toThrow(
+    'Invalid',
+  );
   expect(() =>
     preparePublicSelection([
       { tripId: id, label: 'First' },
