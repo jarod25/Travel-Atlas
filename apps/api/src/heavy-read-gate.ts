@@ -8,11 +8,7 @@ export function registerHeavyReadGate(app: FastifyInstance) {
   const capacity = 2;
   let occupied = 0;
 
-  async function run(
-    reply: FastifyReply,
-    weight: number,
-    task: () => unknown,
-  ): Promise<unknown> {
+  async function run(reply: FastifyReply, weight: number, task: () => unknown): Promise<unknown> {
     if (occupied + weight > capacity) {
       return reply
         .header('Retry-After', '2')
