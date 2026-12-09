@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FeatureCollection } from './api';
-import { geographicBounds } from './map-bounds';
+import { createGeographicBoundsCalculator } from './map-bounds';
 import type { MapBounds } from './map-bounds';
 
 const moduleUrl = 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
@@ -98,7 +98,8 @@ export function MapCanvas({
   const latestColor = useRef<ColorMode>(colorBy);
   const latestSelect = useRef(onSelect);
   const target = fitData ?? data;
-  const bounds = useMemo(() => geographicBounds(target), [target]);
+  const calculateBounds = useMemo(createGeographicBoundsCalculator, []);
+  const bounds = useMemo(() => calculateBounds(target), [calculateBounds, target]);
   const focusTarget = useRef(bounds);
   const lastFitted = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
