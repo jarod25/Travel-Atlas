@@ -37,8 +37,16 @@ afterAll(async () => {
 
 describe('Explore GeoJSON metadata', () => {
   it('includes stored local dates, confidence, and transport without fabricating coordinates', async () => {
-    const [trip] = await db.insert(trips).values({ title: 'Synthetic mapped trip' }).returning();
-    tripIds.push(trip.id);
+    const [parent] = await db.insert(trips).values({ title: 'Synthetic map parent' }).returning();
+    const [child] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic map child', parentTripId: parent.id })
+      .returning();
+    const [trip] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic mapped trip', parentTripId: child.id })
+      .returning();
+    tripIds.push(trip.id, child.id, parent.id);
     const [day] = await db
       .insert(tripDays)
       .values({
@@ -117,5 +125,15 @@ describe('Explore GeoJSON metadata', () => {
     expect(visible).toHaveLength(1);
     expect(visible[0].properties.kind).toBe('visit');
     await db.update(visits).set({ isArchived: false }).where(eq(visits.id, second.id));
+
+    // A distant archived ancestor hides both recorded Points and selected routes.
+    await db.update(trips).set({ isArchived: true }).where(eq(trips.id, parent.id));
+    const hidden = (await store.getExplore()) as typeof collection;
+    expect(hidden.features.filter((feature) => feature.properties.tripId === trip.id)).toEqual([]);
+    await db.update(trips).set({ isArchived: false }).where(eq(trips.id, parent.id));
+    const restored = (await store.getExplore()) as typeof collection;
+    expect(restored.features.filter((feature) => feature.properties.tripId === trip.id)).toEqual(
+      expect.arrayContaining(features),
+    );
   });
 });
