@@ -127,6 +127,7 @@ export function exploreExportUrl(tripId?: string | null, filters: ExploreOvervie
 export interface FeatureCollection {
   type: 'FeatureCollection';
   features: Feature[];
+  routeDisplay?: 'tiles-only';
 }
 export interface ImportFeature {
   index: number;

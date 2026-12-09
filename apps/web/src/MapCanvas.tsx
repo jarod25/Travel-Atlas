@@ -469,13 +469,15 @@ export function MapCanvas({
       )}
       {routeTiles && failedTiles === routeTiles && (
         <p className="map-hint" role="status">
-          Detailed route tiles are unavailable. Showing the simplified overview instead.
+          {data.routeDisplay === 'tiles-only'
+            ? 'Detailed route tiles are unavailable. Select a smaller trip or retry.'
+            : 'Detailed route tiles are unavailable. Showing the simplified overview instead.'}
           <button type="button" onClick={() => setFailedTiles(null)}>
             Retry detailed routes
           </button>
         </p>
       )}
-      {data.features.length === 0 && (
+      {data.features.length === 0 && data.routeDisplay !== 'tiles-only' && (
         <p className="map-empty">
           No recorded geographic coordinates or saved routes to display yet.
         </p>

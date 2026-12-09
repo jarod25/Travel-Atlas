@@ -10,6 +10,9 @@ export const exactMapLimits = {
   nameBytes: 4 * 1024 * 1024,
 } as const;
 
+/** Bounds for the display-only overview. The vector tile endpoint stays available. */
+export const overviewRouteLimits = { routes: 10000, coordinates: 250000 } as const;
+
 export class ExploreBudgetError extends Error {
   constructor() {
     super('Exact map is too large. Select a smaller trip or download the original GeoJSON export.');

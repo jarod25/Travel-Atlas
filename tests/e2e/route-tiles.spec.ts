@@ -178,3 +178,38 @@ test('Oversized selected trip uses scoped overview and tiles without losing the 
     )
     .toBe('atlasroute://{z}/{x}/{y}?tripId=' + tripId + '&includeVisits=true');
 });
+
+test('Tile-only world overview retains route export and does not report an empty atlas', async ({
+  page,
+}) => {
+  await page.route('**/maplibre-gl.mjs', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: mapAdapter,
+    }),
+  );
+  await page.route('**/api/v1/explore/geojson?overview=true*', (route) =>
+    route.fulfill({
+      json: { type: 'FeatureCollection', features: [], routeDisplay: 'tiles-only' },
+    }),
+  );
+  await page.goto('/');
+  await expect(page.getByText('Too many routes for the overview.', { exact: false })).toBeVisible();
+  await expect(page.getByText('No recorded geographic coordinates', { exact: false })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole('button', { name: 'Export visible GeoJSON' })).toBeEnabled();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              atlasTileProbe?: { sources: Record<string, { tiles?: string[] }> };
+            }
+          ).atlasTileProbe?.sources['atlas-route-tiles']?.tiles?.[0],
+      ),
+    )
+    .toBe('atlasroute://{z}/{x}/{y}?includeVisits=true');
+});

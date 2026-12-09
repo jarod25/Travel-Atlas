@@ -35,7 +35,7 @@ import type { GeoJsonRequest } from './geojson-import.js';
 import { exportArchive } from './archive.js';
 import { rollupTripBounds } from './trip-rollup.js';
 import { getRouteTile } from './route-tiles.js';
-import { assertExactMapBudget, exactMapLimits } from './explore-budget.js';
+import { assertExactMapBudget, exactMapLimits, overviewRouteLimits } from './explore-budget.js';
 import { streamExploreExport } from './explore-export.js';
 import type { ExploreExportQuery } from './explore-export.js';
 import type { RouteTileQuery, RouteTileResult } from './route-tiles.js';
@@ -761,6 +761,31 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               ) bounded_routes
             `);
             assertExactMapBudget(0, Number(budget.routes), Number(budget.coordinates), 0);
+          }
+          if (overview) {
+            // For regional simplification, the original vertex count is a conservative
+            // upper bound. At world scale use the already cached display geometry.
+            const countedGeometry = world ? displayGeometry : sql`rv.geometry`;
+            const [budget] = await tx.execute(sql`
+              ${activeTrips}
+              SELECT count(*) AS routes, COALESCE(sum(coordinates), 0) AS coordinates
+              FROM (
+                SELECT ST_NPoints(${countedGeometry}) AS coordinates
+                ${routeScope}
+                LIMIT ${overviewRouteLimits.routes + 1}
+              ) bounded_routes
+            `);
+            if (
+              Number(budget.routes) > overviewRouteLimits.routes ||
+              Number(budget.coordinates) > overviewRouteLimits.coordinates
+            ) {
+              // Never silently return a subset of the original lines.
+              return {
+                type: 'FeatureCollection',
+                features: pointFeatures,
+                routeDisplay: 'tiles-only',
+              };
+            }
           }
           const routes = await tx.execute(sql`
             ${activeTrips}
