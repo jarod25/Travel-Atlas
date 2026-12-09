@@ -77,6 +77,15 @@ test('production has a read-only public screen and unlinked authenticated editor
   await expect(page.getByLabel('Published trip')).toBeVisible();
   await expect(page.getByRole('button', { name: /sign in|sign out/i })).toHaveCount(0);
   await page.goto(production + '/admin/trips');
+  await expect(page.getByLabel('New trip')).toBeVisible();
+  authenticated = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByLabel('Owner token')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Session ended');
+  await expect(page).toHaveURL(production + '/admin/trips');
+  await page.getByLabel('Owner token').fill('synthetic-fixture-only');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByLabel('New trip')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(production + '/');
   await expect(page.getByLabel('Published trip')).toBeVisible();

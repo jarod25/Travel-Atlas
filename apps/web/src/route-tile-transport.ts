@@ -1,4 +1,5 @@
 import { demoMode } from './deployment-mode';
+import { ownerFetch } from './session-boundary';
 import type { ExploreOverviewQuery } from './api';
 
 const scheme = 'atlasroute://';
@@ -116,5 +117,5 @@ export function createRouteTileLoader(
 export const loadRouteTile = createRouteTileLoader(
   demoMode
     ? async () => Response.json({ error: 'Route tiles unavailable in demo' }, { status: 403 })
-    : undefined,
+    : ownerFetch,
 );
