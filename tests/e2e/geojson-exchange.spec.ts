@@ -62,10 +62,10 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
     buffer: Buffer.from(JSON.stringify(document)),
   });
   await expect(dialog.getByText('2. Analyze and map features')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Deselect all points' }).click();
+  await dialog.getByRole('button', { name: 'Deselect all points', exact: true }).click();
   await expect(dialog.getByText('0 of 2 points selected')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Review selected features' })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Select all points' }).click();
+  await dialog.getByRole('button', { name: 'Select all points', exact: true }).click();
   await expect(dialog.getByText('2 of 2 points selected')).toBeVisible();
   await dialog.getByLabel('Attach this line to the selected Leg').check();
   await dialog.getByRole('button', { name: 'Review selected features' }).click();
