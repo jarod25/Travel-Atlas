@@ -660,6 +660,104 @@ describe('Explore scope API', () => {
 });
 
 describe('Heavy read admission budget', () => {
+  it('reserves route calculation and persistence capacity before contacting the provider', async () => {
+    const store = stub();
+    let start!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let providerCalls = 0;
+    let inputCalls = 0;
+    store.routeInput = async () => {
+      inputCalls++;
+      return {
+        legId: visitId,
+        fromVisitId: 'a',
+        toVisitId: 'b',
+        fromPlaceId: 'a',
+        toPlaceId: 'b',
+        transportMode: 'train',
+        from: [7, 47],
+        to: [8, 48],
+      };
+    };
+    store.saveCandidate = async () => {
+      start();
+      await blocked;
+      return { status: 'ok', id: visitId };
+    };
+    const providers = createProviders(
+      { rail: 'https://rail.invalid/', valhalla: '', photon: '' },
+      async () => {
+        providerCalls++;
+        return Response.json({
+          paths: [{ points: { type: 'LineString', coordinates: [[7, 47], [8, 48]] } }],
+        });
+      },
+    );
+    const app = buildApp(store, providers);
+    const calculate = () =>
+      app.inject({
+        method: 'POST',
+        url: `/api/v1/legs/${visitId}/route-proposals`,
+        payload: {},
+      });
+    const first = calculate().then((response) => response);
+    try {
+      await started;
+      const refused = await calculate();
+      expect(refused.statusCode).toBe(503);
+      expect(refused.headers['retry-after']).toBe('2');
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(503);
+      expect((await app.inject('/api/v1/archives/native')).statusCode).toBe(503);
+      expect((await app.inject('/health')).statusCode).toBe(200);
+      expect(inputCalls).toBe(1);
+      expect(providerCalls).toBe(1);
+      release();
+      expect((await first).statusCode).toBe(200);
+      expect((await calculate()).statusCode).toBe(200);
+      expect(providerCalls).toBe(2);
+    } finally {
+      release();
+      await first;
+      await app.close();
+    }
+  });
+
+  it('releases route capacity after a provider refusal', async () => {
+    const store = stub();
+    store.routeInput = async () => ({
+      legId: visitId,
+      fromVisitId: 'a',
+      toVisitId: 'b',
+      fromPlaceId: 'a',
+      toPlaceId: 'b',
+      transportMode: 'train',
+      from: [7, 47],
+      to: [8, 48],
+    });
+    const providers = createProviders(
+      { rail: 'https://rail.invalid/', valhalla: '', photon: '' },
+      async () => new Response(null, { status: 503 }),
+    );
+    const app = buildApp(store, providers);
+    try {
+      const failed = await app.inject({
+        method: 'POST',
+        url: `/api/v1/legs/${visitId}/route-proposals`,
+        payload: {},
+      });
+      expect(failed.statusCode).toBe(502);
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('rejects overlapping full reads without calling the database and keeps health available', async () => {
     const store = stub();
     let start!: () => void;
