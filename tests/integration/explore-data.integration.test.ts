@@ -288,14 +288,20 @@ describe('Explore GeoJSON metadata', () => {
   });
 
   it('refuses oversized exact point collections but keeps their overview and export available', async () => {
-    const [trip] = await db.insert(trips).values({ title: 'Synthetic large exact map' }).returning();
+    const [trip] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic large exact map' })
+      .returning();
     tripIds.push(trip.id);
     const [day] = await db.insert(tripDays).values({ tripId: trip.id, position: 0 }).returning();
-    const [point] = await db.insert(places).values({
-      name: 'Repeated visit',
-      location: [1, 1],
-      locationConfidence: 'confirmed',
-    }).returning();
+    const [point] = await db
+      .insert(places)
+      .values({
+        name: 'Repeated visit',
+        location: [1, 1],
+        locationConfidence: 'confirmed',
+      })
+      .returning();
     placeIds.push(point.id);
     await db.execute(sql`
       INSERT INTO visits (trip_id, trip_day_id, place_id, position)
@@ -303,7 +309,7 @@ describe('Explore GeoJSON metadata', () => {
       FROM generate_series(0, 20000) i
     `);
     await expect(store.getExplore(trip.id)).rejects.toBeInstanceOf(ExploreBudgetError);
-    const overview = await store.getExplore(trip.id, {}) as {
+    const overview = (await store.getExplore(trip.id, {})) as {
       features: Array<{ properties: { pointCount: string } }>;
     };
     expect(overview.features).toHaveLength(1);
@@ -316,5 +322,4 @@ describe('Explore GeoJSON metadata', () => {
       await stream.return?.();
     }
   });
-
 });
