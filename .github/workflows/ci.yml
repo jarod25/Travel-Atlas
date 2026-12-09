@@ -61,6 +61,8 @@ jobs:
           ATLAS_E2E_DISPOSABLE: '1'
       - name: Package tested candidate
         run: bash scripts/package-candidate.sh "$RUNNER_TEMP/atlas-candidate"
+      - name: Verify extracted candidate runtime
+        run: bash scripts/verify-candidate.sh "$RUNNER_TEMP/atlas-candidate"
       - name: Retain candidate from develop
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         uses: actions/upload-artifact@v4

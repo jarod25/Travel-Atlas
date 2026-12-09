@@ -1,0 +1,20 @@
+# Disposable local acceptance only. Never use for production or personal data.
+services:
+  postgis:
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_USER: atlas_recipe
+      POSTGRES_PASSWORD: atlas_recipe_local_only
+      POSTGRES_DB: atlas_mvp0_recipe
+    ports:
+      - '127.0.0.1:55433:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U atlas_recipe -d atlas_mvp0_recipe']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - recipe_pgdata:/var/lib/postgresql
+
+volumes:
+  recipe_pgdata:

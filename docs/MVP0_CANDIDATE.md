@@ -43,3 +43,9 @@ The package integrity checks do not certify authenticity independently of
 GitHub Actions access. This is a recipe candidate, not release approval.
 See [release checklist](MVP0_RELEASE_CHECKLIST.md) and
 [deployment isolation](DEPLOYMENT_ISOLATION.md).
+
+For the guided local Windows acceptance, use the pinned source worktree and
+isolated Compose project described in [Windows recipe](MVP0_RECIPE_WINDOWS.md).
+CI additionally extracts the candidate into an isolated temporary directory,
+checks hashes, installs frozen production dependencies and exercises the
+compiled API with its disposable CI database. This is not VPS acceptance.
