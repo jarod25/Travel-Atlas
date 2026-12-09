@@ -211,9 +211,13 @@ describe('Explore GeoJSON metadata', () => {
       expect(streamed.features).toHaveLength(exact.features.length);
       expect(streamed.features).toEqual(expect.arrayContaining(exact.features));
       expect((await collect({ tripId: trip.id, confidence: 'confirmed' })).features).toEqual(
-        expect.arrayContaining(exact.features.filter((feature) => feature.properties.kind === 'visit')),
+        expect.arrayContaining(
+          exact.features.filter((feature) => feature.properties.kind === 'visit'),
+        ),
       );
-      expect((await collect({ tripId: trip.id, transportMode: 'train' })).features).toEqual([route]);
+      expect((await collect({ tripId: trip.id, transportMode: 'train' })).features).toEqual([
+        route,
+      ]);
       expect((await collect({ tripId: trip.id, fromDate: '2026-09-13' })).features).toEqual([]);
 
       // Snapshot established by the first Point batch; a concurrent write must not leak into routes.
@@ -239,7 +243,9 @@ describe('Explore GeoJSON metadata', () => {
         `);
       }
 
-      const abandoned = exportStore.streamExploreExport({ tripId: trip.id })[Symbol.asyncIterator]();
+      const abandoned = exportStore
+        .streamExploreExport({ tripId: trip.id })
+        [Symbol.asyncIterator]();
       await abandoned.next();
       await abandoned.next();
       await abandoned.return?.();
