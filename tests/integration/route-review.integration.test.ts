@@ -266,12 +266,18 @@ describe('Provider candidates', () => {
       status: 'conflict',
       currentRevision: leg.revision,
     });
+    const pending = await saveCandidate(db, f.input, candidate);
+    if (pending.status !== 'ok') throw new Error('Expected pending proposal');
     const selected = await selectRouteVersion(db, leg.id, first.id, leg.revision);
     expect(selected).toEqual({ status: 'ok', revision: leg.revision + 1 });
     const routes = await listRoutes(db, leg.id);
     expect(routes?.selectedVersionId).toBe(first.id);
     expect(routes?.versions).toHaveLength(2);
     expect(routes?.versions.every((version) => version.canSelect === true)).toBe(true);
+    expect(await reviewCandidate(db, leg.id, pending.id, 'accept')).toEqual({ status: 'stale' });
+    expect(routes?.proposals.find((proposal) => proposal.id === pending.id)?.status).toBe(
+      'invalidated',
+    );
     await db
       .update(places)
       .set({ location: [0.1, 0.1] })

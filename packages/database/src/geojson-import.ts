@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { evidence, evidenceLinks, legs, places, routeVersions } from './schema.js';
+import { evidence, evidenceLinks, legs, places, routeProposals, routeVersions } from './schema.js';
 import { lockEndpoints, routeInput } from './route-provider-repository.js';
 import type { Position, RouteGeometry, RouteInput } from './route-provider-repository.js';
 
@@ -193,12 +193,42 @@ async function buildPlan(db: PostgresJsDatabase, request: GeoJsonRequest) {
   }
   const items: PlanItem[] = [];
   const previous: { name: string | null; coordinates: Position }[] = [];
-  for (const index of indexes) {
+  const selectedPoints = indexes.map((index) => {
     const feature = features[index];
     if (!Number.isSafeInteger(index) || !feature || feature.geometry?.type !== 'Point') {
       throw new GeoJsonError('Selected feature is not a valid Point');
     }
-    const { name, geometry } = feature;
+    return { index, name: feature.name, geometry: feature.geometry };
+  });
+  // One round trip for the complete selection. Return only bounded summary rows,
+  // not every candidate Place (many stored Places may share a name).
+  const matches = selectedPoints.length
+    ? await db.execute(sql`
+        WITH inputs AS (
+          SELECT idx, name, ST_SetSRID(ST_MakePoint(lon, lat), 4326) AS location
+          FROM jsonb_to_recordset(${JSON.stringify(
+            selectedPoints.map(({ index, name, geometry }) => ({
+              idx: index,
+              name,
+              lon: geometry.coordinates[0],
+              lat: geometry.coordinates[1],
+            })),
+          )}::jsonb) AS i(idx integer, name text, lon double precision, lat double precision)
+        )
+        SELECT i.idx, m.exact_id, m.possible
+        FROM inputs i
+        CROSS JOIN LATERAL (
+          SELECT min(p.id::text) FILTER (
+            WHERE p.name IS NOT DISTINCT FROM i.name AND ST_Equals(p.location, i.location)
+          ) AS exact_id, count(*) > 0 AS possible
+          FROM places p
+          WHERE (p.name IS NOT NULL AND lower(btrim(p.name)) = lower(i.name))
+            OR ST_Equals(p.location, i.location)
+        ) m
+      `)
+    : [];
+  const byIndex = new Map(matches.map((match) => [Number(match.idx), match]));
+  for (const { index, name, geometry } of selectedPoints) {
     const [lon, lat] = geometry.coordinates;
     const repeated = previous.some(
       (point) =>
@@ -208,27 +238,20 @@ async function buildPlan(db: PostgresJsDatabase, request: GeoJsonRequest) {
       items.push({ index, name, kind: 'point', status: 'duplicate', reason: 'Repeated in file' });
       continue;
     }
-    const matches = await db.execute(sql`
-      SELECT id, name, ST_Equals(location, ${geoSql(geometry)}) AS same_point
-      FROM places
-      WHERE (name IS NOT NULL AND lower(btrim(name)) = lower(${name}::text))
-        OR ST_Equals(location, ${geoSql(geometry)})
-      ORDER BY id
-    `);
-    const exact = matches.find((row) => row.name === name && row.same_point === true);
-    if (exact) {
+    const match = byIndex.get(index);
+    if (match?.exact_id) {
       items.push({
         index,
         name,
         kind: 'point',
         status: 'duplicate',
         reason: 'Same name and coordinates already stored',
-        existingId: String(exact.id),
+        existingId: String(match.exact_id),
       });
       continue;
     }
     const possible =
-      matches.length > 0 ||
+      match?.possible === true ||
       previous.some(
         (point) =>
           (name !== null && point.name?.toLowerCase() === name.toLowerCase()) ||
@@ -415,6 +438,10 @@ export async function confirmGeoJson(
             revision: leg.revision + 1,
           })
           .where(eq(legs.id, leg.id));
+        await tx
+          .update(routeProposals)
+          .set({ status: 'invalidated', reviewedAt: new Date() })
+          .where(and(eq(routeProposals.legId, leg.id), eq(routeProposals.status, 'pending')));
         result.routesCreated++;
         result.selectedVersionId = version.id;
       }

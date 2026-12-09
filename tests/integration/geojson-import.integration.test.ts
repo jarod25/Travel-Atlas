@@ -7,6 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { analyzeGeoJson, confirmGeoJson } from '../../packages/database/src/geojson-import';
 import {
   listRoutes,
+  reviewCandidate,
+  routeInput,
+  saveCandidate,
   selectRouteVersion,
 } from '../../packages/database/src/route-provider-repository';
 import {
@@ -78,6 +81,40 @@ describe('GeoJSON import review and atomic confirmation', () => {
     expect(repeat.duplicateCount).toBe(3);
     await confirmGeoJson(db, approved, repeat.token);
     expect(await db.select().from(places)).toHaveLength(2);
+  });
+
+  it('reviews a maximum-size batch and handles null names and case conflicts', async () => {
+    const points = Array.from({ length: 250 }, (_, index) =>
+      feature('Point', [60 + index / 100, 30], 'Synthetic batch ' + index),
+    );
+    const request = {
+      sourceName: 'batch.geojson',
+      document: { type: 'FeatureCollection', features: points },
+      pointIndexes: points.map((_, index) => index),
+    };
+    await db.insert(places).values([
+      { name: 'Synthetic batch 0', location: [60, 30] },
+      { name: 'SYNTHETIC BATCH 1', location: [65, 35] },
+    ]);
+    const plan = await analyzeGeoJson(db, request);
+    expect(plan.items).toHaveLength(250);
+    expect(plan.duplicateCount).toBe(1);
+    expect(plan.conflictCount).toBe(1);
+    expect(plan.createCount).toBe(248);
+    const [unnamed] = await db
+      .insert(places)
+      .values({ name: null, location: [66, 36] })
+      .returning();
+    const unnamedPlan = await analyzeGeoJson(db, {
+      sourceName: 'unnamed.geojson',
+      document: {
+        type: 'Feature',
+        properties: null,
+        geometry: { type: 'Point', coordinates: [66, 36] },
+      },
+      pointIndexes: [0],
+    });
+    expect(unnamedPlan.items[0]).toMatchObject({ status: 'duplicate', existingId: unnamed.id });
   });
 
   it('rejects stale duplicate reviews, including simultaneous confirmations', async () => {
@@ -211,9 +248,27 @@ describe('GeoJSON import review and atomic confirmation', () => {
       pointIndexes: [],
       lineIndex: 0,
     };
+    const input = await routeInput(db, leg.id);
+    if (!input) throw new Error('Expected route input');
+    const pending = await saveCandidate(db, input, {
+      provider: 'synthetic',
+      profile: 'tgv_all',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [30, 40],
+          [31, 41],
+        ],
+      },
+    });
+    if (pending.status !== 'ok') throw new Error('Expected pending proposal');
     const nextPlan = await analyzeGeoJson(db, next);
     const second = await confirmGeoJson(db, next, nextPlan.token);
     expect(second.routesCreated).toBe(1);
+    expect(await reviewCandidate(db, leg.id, pending.id, 'accept')).toEqual({ status: 'stale' });
+    const history = await listRoutes(db, leg.id);
+    expect(history?.proposals[0].status).toBe('invalidated');
+    expect(history?.selectedVersionId).toBe(second.selectedVersionId);
     const [updated] = await db.select().from(legs).where(eq(legs.id, leg.id));
     const selected = await selectRouteVersion(
       db,
