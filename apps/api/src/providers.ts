@@ -88,7 +88,7 @@ function geometry(value: unknown): RouteGeometry {
 }
 
 export function createProviders(config: ProviderConfig, fetcher: typeof fetch = fetch) {
-  async function json(base: string, path: string, params: URLSearchParams) {
+  async function json(base: string, path: string, params: URLSearchParams, userAgent?: string) {
     if (!base) throw new ProviderError('This geographic provider is not configured', 503);
     try {
       const url = new URL(path, base.endsWith('/') ? base : base + '/');
@@ -96,7 +96,11 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       const response = await fetcher(url, {
         signal: AbortSignal.timeout(20000),
         redirect: 'manual',
-        headers: { Accept: 'application/json', 'X-Client-Id': 'Travel-Atlas' },
+        headers: {
+          Accept: 'application/json',
+          'X-Client-Id': 'Travel-Atlas',
+          ...(userAgent ? { 'User-Agent': userAgent } : {}),
+        },
       });
       if (!response.ok) {
         throw new ProviderError('Geographic provider HTTP ' + response.status);
@@ -136,7 +140,13 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
           elevation: 'false',
         });
         for (const [lon, lat] of locations) params.append('point', lat + ',' + lon);
-        const response = await json(config.rail, 'route', params);
+        // Identify the actual application; never impersonate a browser or retry a refusal.
+        const response = await json(
+          config.rail,
+          'route',
+          params,
+          'Travel-Atlas/1.0 (personal travel mapping application)',
+        );
         const path = Array.isArray(response.paths) ? object(response.paths[0]) : {};
         return {
           provider: 'openrailrouting',

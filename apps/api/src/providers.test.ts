@@ -28,8 +28,15 @@ const points = {
 
 describe('Geographic provider adapters', () => {
   it('requests the selected railway profile and latitude/longitude query points', async () => {
-    const providers = createProviders(config, async (url) => {
+    const providers = createProviders(config, async (url, init) => {
       const request = new URL(String(url));
+      const headers = new Headers(init?.headers);
+      expect(headers.get('User-Agent')).toBe(
+        'Travel-Atlas/1.0 (personal travel mapping application)',
+      );
+      expect(headers.get('Accept')).toBe('application/json');
+      expect(headers.get('X-Client-Id')).toBe('Travel-Atlas');
+      expect(init?.redirect).toBe('manual');
       expect(request.pathname).toBe('/route');
       expect(request.searchParams.get('profile')).toBe('tgv_all');
       expect(request.searchParams.getAll('point')).toEqual(['47,7', '48,8']);
@@ -78,6 +85,16 @@ describe('Geographic provider adapters', () => {
     await expect(providers.route({ ...input, transportMode: 'plane' })).rejects.toThrow(
       'No network',
     );
+  });
+
+  it('reports an upstream refusal without retrying or fabricating geometry', async () => {
+    let calls = 0;
+    const providers = createProviders(config, async () => {
+      calls++;
+      return new Response('Forbidden', { status: 403 });
+    });
+    await expect(providers.route(input)).rejects.toThrow('Geographic provider HTTP 403');
+    expect(calls).toBe(1);
   });
 
   it('distinguishes upstream timeouts from network failures', async () => {
