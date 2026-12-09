@@ -240,6 +240,18 @@ describe('Portable archive in isolated PostgreSQL databases', () => {
         SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id)::text AS data FROM evidence t
       `);
       expect(legacy.data).toBe(archive.tables.evidence);
+      const [legacyRoutes] = await tx.execute(sql`
+        SELECT jsonb_agg(
+          to_jsonb(t) || jsonb_build_object('geometry', encode(ST_AsEWKB(t.geometry, 'NDR'), 'hex'))
+          ORDER BY t.id
+        )::text AS data FROM route_versions t
+      `);
+      expect(legacyRoutes.data).toBe(archive.tables.route_versions);
+      const [legacyRestore] = await tx.execute(sql`
+        SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.day_id, t.leg_id), '[]'::jsonb)::text AS data
+        FROM day_restore_legs t
+      `);
+      expect(legacyRestore.data).toBe(archive.tables.day_restore_legs);
     });
 
     // A checksum is integrity, not authorization: a correctly rehashed malicious
