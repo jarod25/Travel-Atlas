@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Modal } from '@mantine/core';
 import { atlasApi } from './api';
 import type {
@@ -33,6 +33,15 @@ export function GeoJsonTools({
   const [result, setResult] = useState<GeoJsonResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [refreshError, setRefreshError] = useState(false);
+  const selectablePoints = useMemo(
+    () => features.filter((feature) => feature.kind === 'point').map((feature) => feature.index),
+    [features],
+  );
+  const selectedPoints = useMemo(() => new Set(points), [points]);
+  const staleTarget = Boolean(
+    reviewed?.legId && (reviewed.legId !== leg?.id || reviewed.legRevision !== leg?.revision),
+  );
   const fileInput = useRef<HTMLInputElement>(null);
 
   function reset() {
@@ -45,6 +54,7 @@ export function GeoJsonTools({
     setReviewed(null);
     setResult(null);
     setError('');
+    setRefreshError(false);
     if (fileInput.current) fileInput.current.value = '';
   }
 
@@ -103,18 +113,23 @@ export function GeoJsonTools({
   }
 
   function confirm() {
-    if (!plan || !reviewed || disabled) return;
+    if (!plan || !reviewed || disabled || staleTarget) return;
     void run(async () => {
       const imported = await atlasApi.confirmGeoJson(reviewed, plan.token);
       setResult(imported);
-      await onImported();
+      try {
+        await onImported();
+      } catch {
+        // The write already succeeded. Never present a refresh failure as a failed import.
+        setRefreshError(true);
+      }
     });
   }
 
   const preview: FeatureCollection = {
     type: 'FeatureCollection',
     features: features.flatMap((feature) =>
-      feature.geometry && (points.includes(feature.index) || feature.index === line)
+      feature.geometry && (selectedPoints.has(feature.index) || feature.index === line)
         ? [
             {
               type: 'Feature' as const,
@@ -183,49 +198,67 @@ export function GeoJsonTools({
             <>
               <h3>2. Analyze and map features</h3>
               <p>{source.name}</p>
-              {features.map((feature) => (
-                <div className="geojson-feature" key={feature.index}>
-                  <strong>
-                    Feature {feature.index + 1}: {feature.name ?? feature.kind}
-                  </strong>
-                  <small>
-                    {feature.geometry?.type ?? feature.kind} · {feature.coordinateCount} coordinates
-                  </small>
-                  {feature.kind === 'point' && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={points.includes(feature.index)}
-                        onChange={(event) =>
-                          setPoints((old) =>
-                            event.target.checked
-                              ? [...old, feature.index]
-                              : old.filter((index) => index !== feature.index),
-                          )
-                        }
-                        disabled={busy}
-                      />
-                      Create or reuse Place
-                    </label>
-                  )}
-                  {feature.kind === 'route' &&
-                    (leg ? (
+              {selectablePoints.length > 0 && (
+                <div className="geojson-selection-actions">
+                  <span role="status">
+                    {points.length} of {selectablePoints.length} points selected
+                  </span>
+                  <button
+                    disabled={busy || points.length === selectablePoints.length}
+                    onClick={() => setPoints(selectablePoints)}
+                  >
+                    Select all points
+                  </button>
+                  <button disabled={busy || points.length === 0} onClick={() => setPoints([])}>
+                    Deselect all points
+                  </button>
+                </div>
+              )}
+              <div className="geojson-feature-list" aria-label="Available features">
+                {features.map((feature) => (
+                  <div className="geojson-feature" key={feature.index}>
+                    <strong>
+                      Feature {feature.index + 1}: {feature.name ?? feature.kind}
+                    </strong>
+                    <small>
+                      {feature.geometry?.type ?? feature.kind} · {feature.coordinateCount} coordinates
+                    </small>
+                    {feature.kind === 'point' && (
                       <label>
                         <input
-                          type="radio"
-                          name="geojson-line"
-                          checked={line === feature.index}
-                          onChange={() => setLine(feature.index)}
+                          type="checkbox"
+                          checked={selectedPoints.has(feature.index)}
+                          onChange={(event) =>
+                            setPoints((old) =>
+                              event.target.checked
+                                ? [...old, feature.index]
+                                : old.filter((index) => index !== feature.index),
+                            )
+                          }
                           disabled={busy}
                         />
-                        Attach this line to the selected Leg
+                        Create or reuse Place
                       </label>
-                    ) : (
-                      <small>Skipped: open a Leg in Trip Editor to import a line.</small>
-                    ))}
-                  {feature.reason && <small>Skipped: {feature.reason}</small>}
-                </div>
-              ))}
+                    )}
+                    {feature.kind === 'route' &&
+                      (leg ? (
+                        <label>
+                          <input
+                            type="radio"
+                            name="geojson-line"
+                            checked={line === feature.index}
+                            onChange={() => setLine(feature.index)}
+                            disabled={busy}
+                          />
+                          Attach this line to the selected Leg
+                        </label>
+                      ) : (
+                        <small>Skipped: open a Leg in Trip Editor to import a line.</small>
+                      ))}
+                    {feature.reason && <small>Skipped: {feature.reason}</small>}
+                  </div>
+                ))}
+              </div>
               {leg && line !== null && (
                 <button disabled={busy} onClick={() => setLine(null)}>
                   Skip line
@@ -256,14 +289,16 @@ export function GeoJsonTools({
                 {plan.conflictCount} conflict(s)
               </p>
               <p>{features.length - plan.items.length} unselected or unsupported feature(s).</p>
-              {plan.items.map((item) => (
-                <div className="geojson-feature" key={item.index}>
-                  <strong>
-                    Feature {item.index + 1}: {item.status}
-                  </strong>
-                  <small>{item.reason}</small>
-                </div>
-              ))}
+              <div className="geojson-feature-list" aria-label="Reviewed features">
+                {plan.items.map((item) => (
+                  <div className="geojson-feature" key={item.index}>
+                    <strong>
+                      Feature {item.index + 1}: {item.status}
+                    </strong>
+                    <small>{item.reason}</small>
+                  </div>
+                ))}
+              </div>
               {plan.target && (
                 <p>
                   Target Leg: {plan.target.transportMode} from {plan.target.from.join(', ')} to{' '}
@@ -287,8 +322,13 @@ export function GeoJsonTools({
                 Back to selection
               </button>
               <h3>4. Confirm</h3>
+              {staleTarget && (
+                <p role="alert">The selected Leg changed. Return to selection and review again.</p>
+              )}
               <button
-                disabled={busy || disabled || plan.conflictCount > 0 || plan.createCount === 0}
+                disabled={
+                  busy || disabled || staleTarget || plan.conflictCount > 0 || plan.createCount === 0
+                }
                 onClick={confirm}
               >
                 Confirm GeoJSON import
@@ -302,6 +342,22 @@ export function GeoJsonTools({
                 {result.placesCreated} Place(s), {result.routesCreated} route version(s),{' '}
                 {result.duplicatesSkipped} duplicate(s) skipped.
               </p>
+              {refreshError && (
+                <>
+                  <p role="alert">Import saved, but the view could not refresh. Do not import again.</p>
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await onImported();
+                        setRefreshError(false);
+                      })
+                    }
+                  >
+                    Retry view refresh
+                  </button>
+                </>
+              )}
               <button disabled={busy} onClick={() => setOpen(false)}>
                 Close
               </button>
