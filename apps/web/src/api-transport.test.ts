@@ -33,3 +33,59 @@ describe('Atlas API transports', () => {
     }
   });
 });
+
+describe('Map admission retry', () => {
+  it('retries a busy map read once, after the advertised delay', async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ error: 'Busy' }, {
+          status: 503,
+          headers: { 'Retry-After': '2' },
+        }))
+        .mockResolvedValueOnce(Response.json({ type: 'FeatureCollection', features: [] }));
+      const client = createAtlasApi(transport);
+      const result = client.explore();
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(transport).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toEqual({ type: 'FeatureCollection', features: [] });
+      expect(transport).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a pending retry when the selected map changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({ error: 'Busy' }, {
+          status: 503,
+          headers: { 'Retry-After': '2' },
+        }),
+      );
+      const client = createAtlasApi(transport);
+      const controller = new AbortController();
+      const result = client.explore(null, controller.signal);
+      const rejected = expect(result).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(1);
+      controller.abort();
+      await rejected;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(transport).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry an unrelated 503 without Retry-After', async () => {
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({ error: 'Outage' }, { status: 503 }),
+    );
+    const client = createAtlasApi(transport);
+    await expect(client.explore()).rejects.toThrow('Outage');
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+});
