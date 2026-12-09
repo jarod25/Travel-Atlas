@@ -167,8 +167,24 @@ export interface ArchiveManifest {
   totalRows: number;
 }
 
+function waitForMapRetry(signal?: AbortSignal | null) {
+  signal?.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    function abort() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      reject(signal?.reason);
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, 2000);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
 export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(input, init)) {
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  async function request<T>(path: string, init?: RequestInit, retryBusy = false): Promise<T> {
     const response = await transport(prefix + path, {
       ...init,
       headers: {
@@ -176,6 +192,11 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         ...init?.headers,
       },
     });
+    if (retryBusy && response.status === 503 && response.headers.get('Retry-After') === '2') {
+      await response.body?.cancel();
+      await waitForMapRetry(init?.signal);
+      return request<T>(path, init);
+    }
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => null);
       const message =
@@ -358,6 +379,7 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
       return request<FeatureCollection>(
         '/explore/geojson' + (query ? '?' + query : ''),
         signal ? { signal } : undefined,
+        true,
       );
     },
   };
