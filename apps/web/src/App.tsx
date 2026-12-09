@@ -22,6 +22,7 @@ import { resolveTripPeriod } from './trip-period';
 import { indexFirstBy, orderTrips } from './trip-tree';
 import { RouteReview } from './RouteReview';
 import { GeocodeSearch } from './GeocodeSearch';
+import { schedulePlaceSearch } from './place-search';
 import { GeoJsonTools } from './GeoJsonTools';
 import { ArchiveTools } from './ArchiveTools';
 
@@ -227,6 +228,7 @@ export function App() {
   const [dayDate, setDayDate] = useState('');
   const [editedDayDate, setEditedDayDate] = useState('');
   const [placeQuery, setPlaceQuery] = useState('');
+  const [placesLoading, setPlacesLoading] = useState(false);
   const [placeLon, setPlaceLon] = useState('');
   const [placeLat, setPlaceLat] = useState('');
   const [placeConfidence, setPlaceConfidence] = useState<'confirmed' | 'estimated' | 'unknown'>(
@@ -236,6 +238,7 @@ export function App() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('timeline');
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [visitPlaceQuery, setVisitPlaceQuery] = useState('');
+  const [visitPlacesLoading, setVisitPlacesLoading] = useState(false);
   const [visitPlaceId, setVisitPlaceId] = useState('');
   const [visitPlaces, setVisitPlaces] = useState<Place[]>([]);
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
@@ -450,19 +453,19 @@ export function App() {
   }, [tripId, dayId]);
 
   useEffect(() => {
-    let active = true;
-    atlasApi
-      .places(placeQuery)
-      .then((result) => {
-        if (active) setPlaces(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(String(cause));
-      });
-    return () => {
-      active = false;
-    };
-  }, [placeQuery]);
+    if (view !== 'editor' || !tripId || !dayId) {
+      setPlacesLoading(false);
+      return;
+    }
+    setPlacesLoading(true);
+    return schedulePlaceSearch(
+      placeQuery,
+      atlasApi.places,
+      setPlaces,
+      (cause) => setError(String(cause)),
+      () => setPlacesLoading(false),
+    );
+  }, [view, tripId, dayId, placeQuery]);
 
   useEffect(() => {
     let active = true;
@@ -596,19 +599,19 @@ export function App() {
     setVisitPlaceId(selectedVisit?.placeId ?? '');
   }, [selectedVisit?.id, selectedVisit?.revision]);
   useEffect(() => {
-    let active = true;
-    atlasApi
-      .places(visitPlaceQuery)
-      .then((result) => {
-        if (active) setVisitPlaces(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(String(cause));
-      });
-    return () => {
-      active = false;
-    };
-  }, [visitPlaceQuery]);
+    if (view !== 'editor' || !selectedVisit?.id) {
+      setVisitPlacesLoading(false);
+      return;
+    }
+    setVisitPlacesLoading(true);
+    return schedulePlaceSearch(
+      visitPlaceQuery,
+      atlasApi.places,
+      setVisitPlaces,
+      (cause) => setError(String(cause)),
+      () => setVisitPlacesLoading(false),
+    );
+  }, [view, selectedVisit?.id, visitPlaceQuery]);
   const sameDayLeg = Boolean(
     selectedLeg &&
     timelineVisitIds.has(selectedLeg.fromVisitId) &&
@@ -1973,6 +1976,7 @@ export function App() {
                         />
                         <select
                           aria-label="Existing place"
+                          aria-busy={placesLoading}
                           disabled={dayReadOnly}
                           value={placeId}
                           onChange={(e) => setPlaceId(e.target.value)}
@@ -1990,6 +1994,7 @@ export function App() {
                         >
                           + Add visit
                         </button>
+                        {placesLoading && <small role="status">Searching saved Places…</small>}
                         {placeQuery.trim() && !placeId && (
                           <>
                             <button
@@ -2386,6 +2391,7 @@ export function App() {
                         />
                         <select
                           aria-label="Place for selected visit"
+                          aria-busy={visitPlacesLoading}
                           value={visitPlaceId}
                           onChange={(event) => setVisitPlaceId(event.target.value)}
                           disabled={pending || dayReadOnly}
@@ -2414,6 +2420,9 @@ export function App() {
                         >
                           Save Place correction
                         </button>
+                        {visitPlacesLoading && (
+                          <small role="status">Searching saved Places…</small>
+                        )}
                         <p>This updates the Visit, not the reusable Place or its saved history.</p>
                       </details>
                       <button
