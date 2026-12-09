@@ -337,6 +337,14 @@ export const routeVersions = pgTable(
   ],
 );
 
+/** Rebuildable world-map geometry; never part of a portable archive. */
+export const routeDisplayOverview = pgTable('route_display_overview', {
+  routeVersionId: uuid('route_version_id')
+    .primaryKey()
+    .references(() => routeVersions.id, { onDelete: 'cascade' }),
+  geometry: linearGeometry('geometry').notNull(),
+});
+
 export const routeWaypoints = pgTable(
   'route_waypoints',
   {
