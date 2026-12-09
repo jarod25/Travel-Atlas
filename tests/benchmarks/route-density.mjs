@@ -132,7 +132,6 @@ async function measure(path, trips, mode) {
   }
 }
 
-
 function tileIndex(lon, lat, z) {
   const n = 2 ** z;
   const radians = (lat * Math.PI) / 180;
@@ -150,10 +149,9 @@ async function measureTile(tripCount, z, tripId, versionId) {
     assert.equal(ready.type, 'ready');
     const path = '/api/v1/explore/routes/tiles/' + z + '/' + x + '/' + y;
     const start = performance.now();
-    const response = await fetch(
-      ready.address + path + (tripId ? '?tripId=' + tripId : ''),
-      { signal: AbortSignal.timeout(30000) },
-    );
+    const response = await fetch(ready.address + path + (tripId ? '?tripId=' + tripId : ''), {
+      signal: AbortSignal.timeout(30000),
+    });
     assert.equal(response.status, 200);
     const data = Buffer.from(await response.arrayBuffer());
     assert.ok(data.includes(Buffer.from(versionId)), 'Expected route version is missing from tile');
