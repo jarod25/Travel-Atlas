@@ -9,7 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-test('real HTTPS owner cookie protects persisted edits and private downloads', async ({ browser }) => {
+test('real HTTPS owner cookie protects persisted edits and private downloads', async ({
+  browser,
+}) => {
   test.skip(process.env.ATLAS_HTTPS_DISPOSABLE !== '1', 'Requires disposable CI database');
   test.setTimeout(60_000);
   const databaseUrl = process.env.DATABASE_URL;
@@ -22,35 +24,60 @@ test('real HTTPS owner cookie protects persisted edits and private downloads', a
   try {
     const key = join(directory, 'key.pem');
     const cert = join(directory, 'cert.pem');
-    execFileSync('openssl', [
-      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-      '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
-      '-keyout', key, '-out', cert,
-    ], { stdio: 'ignore' });
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=127.0.0.1',
+        '-addext',
+        'subjectAltName=IP:127.0.0.1',
+        '-keyout',
+        key,
+        '-out',
+        cert,
+      ],
+      { stdio: 'ignore' },
+    );
 
     const apiPort = 31991;
-    const server = createServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
-      if (req.url === '/published.geojson') {
-        res.writeHead(200, { 'Content-Type': 'application/geo+json', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify({ type: 'FeatureCollection', features: [] }));
-        return;
-      }
-      const upstream = httpRequest({
-        hostname: '127.0.0.1',
-        port: req.url?.startsWith('/api/') ? apiPort : 5174,
-        path: req.url,
-        method: req.method,
-        headers: { ...req.headers, host: '127.0.0.1' },
-      }, (response) => {
-        res.writeHead(response.statusCode ?? 502, response.headers);
-        response.pipe(res);
-      });
-      upstream.on('error', () => {
-        if (!res.headersSent) res.writeHead(502);
-        res.end();
-      });
-      req.pipe(upstream);
-    });
+    const server = createServer(
+      { key: await readFile(key), cert: await readFile(cert) },
+      (req, res) => {
+        if (req.url === '/published.geojson') {
+          res.writeHead(200, {
+            'Content-Type': 'application/geo+json',
+            'Cache-Control': 'no-store',
+          });
+          res.end(JSON.stringify({ type: 'FeatureCollection', features: [] }));
+          return;
+        }
+        const upstream = httpRequest(
+          {
+            hostname: '127.0.0.1',
+            port: req.url?.startsWith('/api/') ? apiPort : 5174,
+            path: req.url,
+            method: req.method,
+            headers: { ...req.headers, host: '127.0.0.1' },
+          },
+          (response) => {
+            res.writeHead(response.statusCode ?? 502, response.headers);
+            response.pipe(res);
+          },
+        );
+        upstream.on('error', () => {
+          if (!res.headersSent) res.writeHead(502);
+          res.end();
+        });
+        req.pipe(upstream);
+      },
+    );
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();
@@ -100,16 +127,30 @@ test('real HTTPS owner cookie protects persisted edits and private downloads', a
         await page.getByLabel('Owner token').fill(token);
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
         await expect(page.getByRole('heading', { name: 'Explore the atlas' })).toBeVisible();
-        const cookie = (await owner.cookies(origin)).find((item) => item.name === '__Host-atlas-session');
-        expect(cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Strict', path: '/' });
+        const cookie = (await owner.cookies(origin)).find(
+          (item) => item.name === '__Host-atlas-session',
+        );
+        expect(cookie).toMatchObject({
+          secure: true,
+          httpOnly: true,
+          sameSite: 'Strict',
+          path: '/',
+        });
         expect(await page.evaluate(() => document.cookie)).not.toContain('__Host-atlas-session');
-        expect((await owner.request.post(origin + '/api/v1/trips', {
-          headers: { Origin: 'https://wrong.example.test' },
-          data: { title: 'Rejected synthetic write', parentTripId: null },
-        })).status()).toBe(403);
+        expect(
+          (
+            await owner.request.post(origin + '/api/v1/trips', {
+              headers: { Origin: 'https://wrong.example.test' },
+              data: { title: 'Rejected synthetic write', parentTripId: null },
+            })
+          ).status(),
+        ).toBe(403);
 
         const title = 'HTTPS synthetic ' + randomUUID();
-        await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Trips' }).click();
+        await page
+          .getByRole('navigation', { name: 'Main navigation' })
+          .getByRole('button', { name: 'Trips' })
+          .click();
         await page.getByLabel('New trip').fill(title);
         await page.getByRole('button', { name: 'Create trip' }).click();
         await expect(page.getByRole('heading', { name: title })).toBeVisible();
@@ -120,7 +161,9 @@ test('real HTTPS owner cookie protects persisted edits and private downloads', a
         await page.getByRole('button', { name: 'Sign out' }).click();
         await expect(page).toHaveURL(origin + '/');
         expect((await owner.request.get(origin + '/api/v1/trips')).status()).toBe(401);
-        expect((await owner.cookies(origin)).some((item) => item.name === '__Host-atlas-session')).toBe(false);
+        expect(
+          (await owner.cookies(origin)).some((item) => item.name === '__Host-atlas-session'),
+        ).toBe(false);
         await page.goto(origin + '/admin');
         await page.getByLabel('Owner token').fill(token);
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
