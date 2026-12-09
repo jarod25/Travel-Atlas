@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { schedulePlaceSearch } from './place-search';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('Place search scheduling', () => {
   it('coalesces typing into one request for the final query', async () => {
@@ -10,9 +12,9 @@ describe('Place search scheduling', () => {
     const result = vi.fn();
     const error = vi.fn();
     const settled = vi.fn();
-    let cancel = () => {};
+    let cancel: (() => void) | undefined;
     for (const query of ['K', 'Ky', 'Kyo', 'Kyot', 'Kyoto']) {
-      cancel();
+      cancel?.();
       cancel = schedulePlaceSearch(query, search, result, error, settled);
       await vi.advanceTimersByTimeAsync(40);
     }
@@ -22,18 +24,19 @@ describe('Place search scheduling', () => {
     expect(result).toHaveBeenCalledWith(['Kyoto']);
     expect(settled).toHaveBeenCalledTimes(1);
     expect(error).not.toHaveBeenCalled();
-    cancel();
+    cancel?.();
   });
 
   it('aborts in-flight work and ignores a transport that resolves despite cancellation', async () => {
     vi.useFakeTimers();
-    let resolve: (value: string[]) => void = () => {};
-    const search = vi.fn(
-      (_query: string, _signal: AbortSignal) =>
-        new Promise<string[]>((done) => {
-          resolve = done;
-        }),
-    );
+    let resolve: ((value: string[]) => void) | undefined;
+    const search = vi.fn((query: string, signal: AbortSignal) => {
+      expect(query).toBe('old');
+      expect(signal.aborted).toBe(false);
+      return new Promise<string[]>((done) => {
+        resolve = done;
+      });
+    });
     const result = vi.fn();
     const error = vi.fn();
     const settled = vi.fn();
@@ -42,7 +45,7 @@ describe('Place search scheduling', () => {
     const signal = search.mock.calls[0][1];
     cancel();
     expect(signal.aborted).toBe(true);
-    resolve(['stale']);
+    resolve?.(['stale']);
     await vi.advanceTimersByTimeAsync(0);
     expect(result).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
