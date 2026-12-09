@@ -58,14 +58,32 @@ cookies or redirects, and proxies `/api` to the authenticated production API.
 The published file must have no-store caching and no SPA fallback.
 Staging and demo must not serve the production publication file.
 
-After reviewing the private draft, copy it into a temporary file on the same
-filesystem as the public document root and atomically rename it to
-`published.geojson`. The destination directory must contain only approved
-public assets, never the source selection or an archive. Withdrawal removes
-that file. Existing downloads and browser copies cannot be recalled.
+The publication tool validates the public schema and reports the SHA-256 of
+the exact inspected bytes. Review all coordinates and labels privately before
+approving that digest. With Node.js 24, from the repository root:
+
+```sh
+node apps/web/scripts/publication.mjs inspect /private/draft.geojson
+```
+
+After approval, configure a dedicated existing directory accessible to the
+publication operator and the reverse proxy (serve only its fixed
+`published.geojson` path, never the directory). Example with placeholders:
+
+```sh
+ATLAS_ENVIRONMENT=production ATLAS_PUBLIC_PUBLISH=1 ATLAS_PUBLICATION_DIR=/srv/atlas/publication node apps/web/scripts/publication.mjs publish /private/draft.geojson <approved-sha256>
+ATLAS_ENVIRONMENT=production ATLAS_PUBLIC_PUBLISH=1 ATLAS_PUBLICATION_DIR=/srv/atlas/publication node apps/web/scripts/publication.mjs withdraw
+```
+
+The tool checks the approved digest again, validates the same bytes before
+writing, and atomically replaces the fixed publication file. A rejected draft
+does not replace the previous publication. No database credentials are needed.
+The operation refuses publication from the destination directory itself.
+Never store private selections or archives in that directory. Withdrawal
+removes the file; existing downloads and browser copies cannot be recalled.
 
 The viewer rejects unexpected fields, non-public identifiers and malformed
 geometries, and does not request private records. Client-side validation is
 not a security boundary: if a private file is accidentally served, the bytes
 are already public. Review and deployment isolation remain mandatory.
-The map still requests external MapLibre and basemap resources.
+MapLibre is bundled locally; external basemap data requests remain.
