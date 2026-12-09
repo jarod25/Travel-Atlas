@@ -131,7 +131,10 @@ export async function runDay0Scenario({ databaseUrl, restoreUrl, providers, log 
     const second = await routeLeg(call, findLeg(3, 4), 'train');
     log('Strasbourg–CDG: calculated and persisted pending proposal');
     const pendingMap = await call('GET', '/explore/geojson');
-    assert.equal(pendingMap.features.filter((feature) => feature.properties.kind === 'route').length, 0);
+    assert.equal(
+      pendingMap.features.filter((feature) => feature.properties.kind === 'route').length,
+      0,
+    );
 
     // Restart the API/store with a fresh database connection, not just a browser refresh.
     await session.close();
@@ -169,7 +172,10 @@ export async function runDay0Scenario({ databaseUrl, restoreUrl, providers, log 
       [-73.991379, 40.73093],
       [-73.991562, 40.749706],
     ]) {
-      const place = await call('POST', '/places/geocoded', { name: 'Public walking point', coordinates });
+      const place = await call('POST', '/places/geocoded', {
+        name: 'Public walking point',
+        coordinates,
+      });
       await call('POST', walkRoot + '/visits', { placeId: place.id });
     }
     const timeline = await call('GET', walkRoot + '/timeline');

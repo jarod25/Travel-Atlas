@@ -10,7 +10,9 @@ if (
   !process.env.VALHALLA_URL ||
   !process.env.PHOTON_URL
 ) {
-  throw new Error('Live acceptance requires two disposable databases and explicit approved provider URLs.');
+  throw new Error(
+    'Live acceptance requires two disposable databases and explicit approved provider URLs.',
+  );
 }
 
 const providers = createProviders({
@@ -29,6 +31,9 @@ try {
   console.log('Live acceptance passed. Geographic routes remain estimates.');
 } catch (error) {
   // Never retry a refused request or fall back to invented geometry.
-  console.error('Live acceptance failed:', error instanceof Error ? error.message : 'Unknown error');
+  console.error(
+    'Live acceptance failed:',
+    error instanceof Error ? error.message : 'Unknown error',
+  );
   process.exitCode = 1;
 }

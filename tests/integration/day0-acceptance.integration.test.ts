@@ -61,7 +61,11 @@ function polyline(points: { lon: number; lat: number }[]) {
 it('runs the Day 0 API, restart and restore workflow without public network calls', async () => {
   const calls: string[] = [];
   const providers = createProviders(
-    { rail: 'https://rail.invalid/', valhalla: 'https://road.invalid/', photon: 'https://geo.invalid/' },
+    {
+      rail: 'https://rail.invalid/',
+      valhalla: 'https://road.invalid/',
+      photon: 'https://geo.invalid/',
+    },
     async (url, init) => {
       const parsed = new URL(String(url));
       calls.push(parsed.hostname);
@@ -82,10 +86,12 @@ it('runs the Day 0 API, restart and restore workflow without public network call
       }
       if (parsed.hostname === 'geo.invalid') {
         return Response.json({
-          features: [{
-            geometry: { type: 'Point', coordinates: [7, 47] },
-            properties: { name: 'Synthetic geocoder result' },
-          }],
+          features: [
+            {
+              geometry: { type: 'Point', coordinates: [7, 47] },
+              properties: { name: 'Synthetic geocoder result' },
+            },
+          ],
         });
       }
       throw new Error('Unexpected provider');
@@ -98,7 +104,9 @@ it('runs the Day 0 API, restart and restore workflow without public network call
   });
   expect(calls).toEqual(['rail.invalid', 'rail.invalid', 'road.invalid', 'geo.invalid']);
   expect(manifest.tables.find((table: { name: string }) => table.name === 'visits')?.rows).toBe(8);
-  expect(manifest.tables.find((table: { name: string }) => table.name === 'route_versions')?.rows).toBe(3);
+  expect(
+    manifest.tables.find((table: { name: string }) => table.name === 'route_versions')?.rows,
+  ).toBe(3);
   await expect(
     runDay0Scenario({
       databaseUrl: connection(sourceName),
