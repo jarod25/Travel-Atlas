@@ -164,12 +164,15 @@ describe('Cross-trip boundary connections', () => {
     const before = await db.select().from(legs).where(eq(legs.tripId, child.id));
     expect(before).toHaveLength(1);
     expect(before[0].isCurrent).toBe(true);
-    const [proposal] = await db.insert(routeProposals).values({
-      tripId: child.id,
-      legId: before[0].id,
-      fromVisitId: before[0].fromVisitId,
-      toVisitId: before[0].toVisitId,
-    }).returning();
+    const [proposal] = await db
+      .insert(routeProposals)
+      .values({
+        tripId: child.id,
+        legId: before[0].id,
+        fromVisitId: before[0].fromVisitId,
+        toVisitId: before[0].toVisitId,
+      })
+      .returning();
     const archived = await store.editTrip(parent.id, 1, { isArchived: true });
     expect(archived.status).toBe('updated');
     expect(await store.createDay(child.id, null)).toBeNull();
@@ -177,8 +180,13 @@ describe('Cross-trip boundary connections', () => {
     await expect(store.addVisit(child.id, day.id, null)).rejects.toThrow('Trip is archived');
     expect((await store.editDay(child.id, day.id, 1, '2026-11-04')).status).toBe('archived');
     expect((await store.archiveDay(child.id, day.id, 1, true)).status).toBe('archived');
-    expect((await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status).toBe('not_found');
-    const [invalidated] = await db.select().from(routeProposals).where(eq(routeProposals.id, proposal.id));
+    expect(
+      (await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status,
+    ).toBe('not_found');
+    const [invalidated] = await db
+      .select()
+      .from(routeProposals)
+      .where(eq(routeProposals.id, proposal.id));
     expect(invalidated.status).toBe('invalidated');
     const hidden = await db.select().from(legs).where(eq(legs.id, before[0].id));
     expect(hidden[0].isCurrent).toBe(true);
@@ -187,6 +195,8 @@ describe('Cross-trip boundary connections', () => {
     const after = await db.select().from(legs).where(eq(legs.id, before[0].id));
     expect(after[0].isCurrent).toBe(true);
     expect(after[0].id).toBe(before[0].id);
-    expect((await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status).toBe('updated');
+    expect(
+      (await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status,
+    ).toBe('updated');
   });
 });

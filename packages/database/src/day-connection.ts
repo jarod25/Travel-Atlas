@@ -79,10 +79,7 @@ export async function connectAdjacentDays(
       .select()
       .from(legs)
       .where(
-        and(
-          eq(legs.isCurrent, true),
-          or(eq(legs.fromVisitId, from.id), eq(legs.toVisitId, to.id)),
-        ),
+        and(eq(legs.isCurrent, true), or(eq(legs.fromVisitId, from.id), eq(legs.toVisitId, to.id))),
       );
     const identical = existing.find(
       (leg) => leg.fromVisitId === from.id && leg.toVisitId === to.id,
