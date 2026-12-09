@@ -45,6 +45,8 @@ export async function getRouteTile(
   return db.transaction(
     async (tx) => {
       await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
+      // Small interactive spatial queries benefit from avoiding per-request JIT compilation.
+      await tx.execute(sql`SET LOCAL jit = off`);
       const [row] = await tx.execute(sql`
         WITH RECURSIVE active_trips(id) AS (
           SELECT id FROM trips WHERE parent_trip_id IS NULL AND is_archived = false
