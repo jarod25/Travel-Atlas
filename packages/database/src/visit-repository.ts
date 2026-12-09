@@ -8,10 +8,7 @@ function pairKey(fromId: string, toId: string): string {
 
 // Callers hold the day lock and choose two disjoint position ranges so the
 // immediate partial unique index never sees a transient duplicate.
-async function setPositions(
-  db: PostgresJsDatabase,
-  positions: { id: string; position: number }[],
-) {
+async function setPositions(db: PostgresJsDatabase, positions: { id: string; position: number }[]) {
   if (!positions.length) return;
   await db.execute(sql`
     UPDATE visits AS v SET position = p.position
@@ -200,8 +197,14 @@ export async function reorderVisitsInDay(
     if (temporaryBase + ids.length > 2147483647) {
       throw new Error('Visit positions exceed the database integer range');
     }
-    await setPositions(tx, requested.map((id, index) => ({ id, position: temporaryBase + index })));
-    await setPositions(tx, requested.map((id, position) => ({ id, position })));
+    await setPositions(
+      tx,
+      requested.map((id, index) => ({ id, position: temporaryBase + index })),
+    );
+    await setPositions(
+      tx,
+      requested.map((id, position) => ({ id, position })),
+    );
 
     // Reuse a historical Leg only when its directed Visit pair is unambiguous.
     // Selecting one of several historical records would silently assign possibly
@@ -335,7 +338,10 @@ export async function archiveVisitFromDay(
       tx,
       remaining.map((visit, index) => ({ id: visit.id, position: base + index })),
     );
-    await setPositions(tx, remaining.map((visit, position) => ({ id: visit.id, position })));
+    await setPositions(
+      tx,
+      remaining.map((visit, position) => ({ id: visit.id, position })),
+    );
     let newLegCount = 0;
     for (let index = 1; index < remaining.length; index += 1) {
       if (retainedPairs.has(pairKey(remaining[index - 1].id, remaining[index].id))) continue;
@@ -449,7 +455,9 @@ export async function restoreVisitToDay(
       .where(eq(visits.id, archived.id));
     await setPositions(
       tx,
-      orderedIds.map((id, position) => ({ id, position })).filter((item) => item.id !== archived.id),
+      orderedIds
+        .map((id, position) => ({ id, position }))
+        .filter((item) => item.id !== archived.id),
     );
 
     const historical = await tx

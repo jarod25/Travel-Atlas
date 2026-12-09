@@ -96,12 +96,17 @@ describe('Atomic visit reordering', () => {
       capturedQueries = null;
     }
     // Count statements observed by the PostgreSQL driver, not estimated timings.
-    expect(statements.filter((query) => /UPDATE visits AS v SET position/i.test(query))).toHaveLength(2);
+    expect(
+      statements.filter((query) => /UPDATE visits AS v SET position/i.test(query)),
+    ).toHaveLength(2);
     expect(statements.filter((query) => /update "legs"/i.test(query))).toHaveLength(1);
     expect(statements.filter((query) => /insert into "legs"/i.test(query))).toHaveLength(1);
     const after = await db.select().from(visits).where(eq(visits.tripDayId, day.id));
     expect(
-      after.filter((visit) => !visit.isArchived).sort((a, b) => a.position - b.position).map((visit) => visit.id),
+      after
+        .filter((visit) => !visit.isArchived)
+        .sort((a, b) => a.position - b.position)
+        .map((visit) => visit.id),
     ).toEqual(reverse);
     expect(after.find((visit) => visit.id === archived.id)).toEqual(archived);
 
@@ -116,7 +121,6 @@ describe('Atomic visit reordering', () => {
     expect(current.map((leg) => leg.id).sort()).toEqual(original.map((leg) => leg.id).sort());
     expect(current.every((leg) => leg.transportConfidence === 'confirmed')).toBe(true);
   });
-
 
   it('reorders the timeline and keeps old legs as history', async () => {
     const { trip, day, ids } = await fixture();
