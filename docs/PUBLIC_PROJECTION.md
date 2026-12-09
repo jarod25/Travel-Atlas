@@ -40,3 +40,23 @@ revoke downloads or copies held by visitors.
 
 This increment does not implement the public view, authenticated publish or
 withdraw UI, proxy configuration, or the demo. Those remain release gates.
+
+## Read-only static viewer
+
+Build the separate viewer with `pnpm --filter @travel-atlas/web exec vite build --config vite.public.config.ts`.
+Serve only the contents of `apps/web/dist-public` on a separate public origin.
+The viewer fetches only the fixed `/published.geojson` data file, without cookies
+or redirects. The public host must not proxy any API routes. Configure the
+published file with no-store caching and no SPA fallback for this path.
+
+After reviewing the private draft, copy it into a temporary file on the same
+filesystem as the public document root and atomically rename it to
+`published.geojson`. The destination directory must contain only approved
+public assets, never the source selection or an archive. Withdrawal removes
+that file. Existing downloads and browser copies cannot be recalled.
+
+The viewer rejects unexpected fields, non-public identifiers and malformed
+geometries, and does not request private records. Client-side validation is
+not a security boundary: if a private file is accidentally served, the bytes
+are already public. Review and deployment isolation remain mandatory.
+The map still requests external MapLibre and basemap resources.
