@@ -141,7 +141,8 @@ async function nextMessage(child) {
 function launchApi(profile) {
   return fork('tests/benchmarks/workload-server.mjs', [], {
     stdio: 'inherit',
-    env: profile === 'heap256-semi4' ? { ...process.env, NODE_OPTIONS: lowHeapOptions } : process.env,
+    env:
+      profile === 'heap256-semi4' ? { ...process.env, NODE_OPTIONS: lowHeapOptions } : process.env,
   });
 }
 
@@ -255,9 +256,12 @@ async function measureStreamedRoute(tripId, profile) {
     const ready = await nextMessage(child);
     assert.equal(ready.type, 'ready');
     const start = performance.now();
-    const response = await fetch(ready.address + '/api/v1/explore/export.geojson?tripId=' + tripId, {
-      signal: AbortSignal.timeout(30000),
-    });
+    const response = await fetch(
+      ready.address + '/api/v1/explore/export.geojson?tripId=' + tripId,
+      {
+        signal: AbortSignal.timeout(30000),
+      },
+    );
     assert.equal(response.status, 200);
     const document = await response.text();
     const ms = performance.now() - start;
@@ -268,17 +272,21 @@ async function measureStreamedRoute(tripId, profile) {
     const routes = parsed.features.filter((feature) => feature.properties.kind === 'route');
     assert.equal(routes.length, 9);
     assert.equal(parsed.features.length, 19);
-    assert.equal(routes.reduce((sum, feature) => sum + feature.geometry.coordinates.length, 0),
-      9 * pointsPerRoute);
-    console.log(JSON.stringify({
-      mode: 'stream-scoped',
-      profile,
-      bytes: Buffer.byteLength(document),
-      ms,
-      startupRssMiB: ready.rssMiB,
-      peakRssMiB: after.peakRssMiB,
-      cpuMs: after.cpuMs - ready.cpuMs,
-    }));
+    assert.equal(
+      routes.reduce((sum, feature) => sum + feature.geometry.coordinates.length, 0),
+      9 * pointsPerRoute,
+    );
+    console.log(
+      JSON.stringify({
+        mode: 'stream-scoped',
+        profile,
+        bytes: Buffer.byteLength(document),
+        ms,
+        startupRssMiB: ready.rssMiB,
+        peakRssMiB: after.peakRssMiB,
+        cpuMs: after.cpuMs - ready.cpuMs,
+      }),
+    );
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const stopped = once(child, 'exit');
@@ -346,13 +354,7 @@ try {
         combinedVisits,
         profile,
       );
-      await measure(
-        '/api/v1/explore/geojson?tripId=' + first.id,
-        1,
-        'scoped',
-        10,
-        profile,
-      );
+      await measure('/api/v1/explore/geojson?tripId=' + first.id, 1, 'scoped', 10, profile);
       await measureTile(count, 8, undefined, first.version_id, profile);
       await measureTile(count, 12, first.id, first.version_id, profile);
       await measureStreamedRoute(first.id, 'baseline');
