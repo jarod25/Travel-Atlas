@@ -18,15 +18,16 @@ const label = process.env.ATLAS_IMPORT_IMPLEMENTATION ?? 'candidate';
 const profiles = ['default', 'heap256-semi4'];
 
 function nextMessage(child) {
-  return once(child, 'message', { signal: AbortSignal.timeout(60000) }).then(([message]) => message);
+  return once(child, 'message', { signal: AbortSignal.timeout(60000) }).then(
+    ([message]) => message,
+  );
 }
 
 async function run(profile, offset) {
   const env = { ...process.env };
   if (profile === 'heap256-semi4') {
     env.NODE_OPTIONS = '--max-old-space-size=256 --max-semi-space-size=4';
-  }
-  else delete env.NODE_OPTIONS;
+  } else delete env.NODE_OPTIONS;
   const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit', env });
   try {
     const ready = await nextMessage(child);
