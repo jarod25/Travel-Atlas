@@ -695,7 +695,17 @@ describe('Heavy read admission budget', () => {
       async () => {
         providerCalls++;
         return Response.json({
-          paths: [{ points: { type: 'LineString', coordinates: [[7, 47], [8, 48]] } }],
+          paths: [
+            {
+              points: {
+                type: 'LineString',
+                coordinates: [
+                  [7, 47],
+                  [8, 48],
+                ],
+              },
+            },
+          ],
         });
       },
     );
