@@ -306,71 +306,81 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
           .returning();
         return { status: 'updated' as const, day: saved };
       }),
-    getTimeline: async (tripId, dayId) => {
-      const [day] = await db
-        .select()
-        .from(tripDays)
-        .where(and(eq(tripDays.tripId, tripId), eq(tripDays.id, dayId)));
-      if (!day) return null;
-      const ordered = await db
-        .select({
-          id: visits.id,
-          position: visits.position,
-          revision: visits.revision,
-          placeId: visits.placeId,
-          placeName: places.name,
-          placeLocation: places.location,
-        })
-        .from(visits)
-        .leftJoin(places, eq(visits.placeId, places.id))
-        .where(and(eq(visits.tripDayId, dayId), eq(visits.isArchived, false)))
-        .orderBy(asc(visits.position));
-      const edges = await db
-        .select({
-          id: legs.id,
-          tripId: legs.tripId,
-          toTripId: sql<string>`(SELECT v.trip_id FROM visits v WHERE v.id = ${legs.toVisitId})`,
-          fromVisitId: legs.fromVisitId,
-          toVisitId: legs.toVisitId,
-          transportMode: legs.transportMode,
-          revision: legs.revision,
-          departureLocalDate: legs.departureLocalDate,
-          departureLocalTime: legs.departureLocalTime,
-          departureTimeZone: legs.departureTimeZone,
-          departureTimePrecision: legs.departureTimePrecision,
-          departureRangeStart: legs.departureRangeStart,
-          departureRangeEnd: legs.departureRangeEnd,
-          departureTimeConfidence: legs.departureTimeConfidence,
-          arrivalLocalDate: legs.arrivalLocalDate,
-          arrivalLocalTime: legs.arrivalLocalTime,
-          arrivalTimeZone: legs.arrivalTimeZone,
-          arrivalTimePrecision: legs.arrivalTimePrecision,
-          arrivalRangeStart: legs.arrivalRangeStart,
-          arrivalRangeEnd: legs.arrivalRangeEnd,
-          arrivalTimeConfidence: legs.arrivalTimeConfidence,
-          movementConfidence: legs.movementConfidence,
-          transportConfidence: legs.transportConfidence,
-          geometryConfidence: legs.geometryConfidence,
-        })
-        .from(legs)
-        .where(
-          and(
-            eq(legs.isCurrent, true),
-            sql`(${legs.tripId} = ${tripId} OR EXISTS (SELECT 1 FROM visits v WHERE v.id = ${legs.toVisitId} AND v.trip_id = ${tripId}))`,
-          ),
-        );
-      const memberIds = new Set(ordered.map((visit) => visit.id));
-      return {
-        day,
-        visits: ordered,
-        legs: edges.filter(
-          (edge) => memberIds.has(edge.fromVisitId) && memberIds.has(edge.toVisitId),
-        ),
-        crossDayLegs: edges.filter(
-          (edge) => memberIds.has(edge.fromVisitId) !== memberIds.has(edge.toVisitId),
-        ),
-      };
-    },
+    getTimeline: async (tripId, dayId) =>
+      db.transaction(
+        async (tx) => {
+          const [day] = await tx
+            .select()
+            .from(tripDays)
+            .where(and(eq(tripDays.tripId, tripId), eq(tripDays.id, dayId)));
+          if (!day) return null;
+          const ordered = await tx
+            .select({
+              id: visits.id,
+              position: visits.position,
+              revision: visits.revision,
+              placeId: visits.placeId,
+              placeName: places.name,
+              placeLocation: places.location,
+            })
+            .from(visits)
+            .leftJoin(places, eq(visits.placeId, places.id))
+            .where(and(eq(visits.tripDayId, dayId), eq(visits.isArchived, false)))
+            .orderBy(asc(visits.position));
+          const edges = await tx
+            .select({
+              id: legs.id,
+              tripId: legs.tripId,
+              toTripId: sql<string>`(SELECT v.trip_id FROM visits v WHERE v.id = ${legs.toVisitId})`,
+              fromVisitId: legs.fromVisitId,
+              toVisitId: legs.toVisitId,
+              transportMode: legs.transportMode,
+              revision: legs.revision,
+              departureLocalDate: legs.departureLocalDate,
+              departureLocalTime: legs.departureLocalTime,
+              departureTimeZone: legs.departureTimeZone,
+              departureTimePrecision: legs.departureTimePrecision,
+              departureRangeStart: legs.departureRangeStart,
+              departureRangeEnd: legs.departureRangeEnd,
+              departureTimeConfidence: legs.departureTimeConfidence,
+              arrivalLocalDate: legs.arrivalLocalDate,
+              arrivalLocalTime: legs.arrivalLocalTime,
+              arrivalTimeZone: legs.arrivalTimeZone,
+              arrivalTimePrecision: legs.arrivalTimePrecision,
+              arrivalRangeStart: legs.arrivalRangeStart,
+              arrivalRangeEnd: legs.arrivalRangeEnd,
+              arrivalTimeConfidence: legs.arrivalTimeConfidence,
+              movementConfidence: legs.movementConfidence,
+              transportConfidence: legs.transportConfidence,
+              geometryConfidence: legs.geometryConfidence,
+            })
+            .from(legs)
+            .where(
+              and(
+                eq(legs.isCurrent, true),
+                sql`(
+              ${legs.fromVisitId} IN (
+                    SELECT id FROM visits WHERE trip_day_id = ${dayId} AND NOT is_archived
+              ) OR ${legs.toVisitId} IN (
+                    SELECT id FROM visits WHERE trip_day_id = ${dayId} AND NOT is_archived
+              )
+                )`,
+              ),
+            );
+          const memberIds = new Set(ordered.map((visit) => visit.id));
+          return {
+            day,
+            visits: ordered,
+            legs: edges.filter(
+              (edge) => memberIds.has(edge.fromVisitId) && memberIds.has(edge.toVisitId),
+            ),
+            crossDayLegs: edges.filter(
+              (edge) => memberIds.has(edge.fromVisitId) !== memberIds.has(edge.toVisitId),
+            ),
+          };
+        },
+        { isolationLevel: 'repeatable read', accessMode: 'read only' },
+      ),
     listPlaces: async (search) => {
       const term = search.trim();
       const columns = {
@@ -554,84 +564,88 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
       }),
     disconnectDays: (tripId, fromDayId, toDayId, legId, revision) =>
       disconnectAdjacentDays(db, { tripId, fromDayId, toDayId, legId, revision }),
-    getExplore: async () => {
-      const points = await db
-        .select({
-          visitId: visits.id,
-          tripId: visits.tripId,
-          dayId: visits.tripDayId,
-          placeId: places.id,
-          name: places.name,
-          location: places.location,
-          locationConfidence: places.locationConfidence,
-          localDate: tripDays.localDate,
-        })
-        .from(visits)
-        .innerJoin(places, eq(visits.placeId, places.id))
-        .innerJoin(tripDays, eq(visits.tripDayId, tripDays.id))
-        .innerJoin(trips, eq(visits.tripId, trips.id))
-        .where(
-          and(
-            eq(visits.isArchived, false),
-            eq(trips.isArchived, false),
-            sql`NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = ${visits.tripId} UNION ALL SELECT t.parent_trip_id, t.is_archived FROM trips t JOIN ancestors a ON t.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived = true)`,
-            eq(tripDays.isArchived, false),
-            sql`${places.location} IS NOT NULL`,
-          ),
-        );
-      const routes = await db.execute(sql`
-        SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
+    getExplore: async () =>
+      db.transaction(
+        async (tx) => {
+          const points = await tx
+            .select({
+              visitId: visits.id,
+              tripId: visits.tripId,
+              dayId: visits.tripDayId,
+              placeId: places.id,
+              name: places.name,
+              location: places.location,
+              locationConfidence: places.locationConfidence,
+              localDate: tripDays.localDate,
+            })
+            .from(visits)
+            .innerJoin(places, eq(visits.placeId, places.id))
+            .innerJoin(tripDays, eq(visits.tripDayId, tripDays.id))
+            .innerJoin(trips, eq(visits.tripId, trips.id))
+            .where(
+              and(
+                eq(visits.isArchived, false),
+                eq(trips.isArchived, false),
+                sql`NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = ${visits.tripId} UNION ALL SELECT t.parent_trip_id, t.is_archived FROM trips t JOIN ancestors a ON t.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived = true)`,
+                eq(tripDays.isArchived, false),
+                sql`${places.location} IS NOT NULL`,
+              ),
+            );
+          const routes = await tx.execute(sql`
+            SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
           l.transport_mode, l.movement_confidence,
-          td.id AS day_id, td.local_date::text AS local_date,
+              td.id AS day_id, td.local_date::text AS local_date,
           ST_AsGeoJSON(rv.geometry, 15) AS geojson, rv.confidence
-        FROM legs l JOIN route_versions rv ON rv.id = l.selected_route_version_id
+            FROM legs l JOIN route_versions rv ON rv.id = l.selected_route_version_id
           JOIN visits v ON v.id = l.from_visit_id
-          JOIN trip_days td ON td.id = v.trip_day_id
+              JOIN trip_days td ON td.id = v.trip_day_id
           JOIN visits v2 ON v2.id = l.to_visit_id
-          JOIN trip_days td2 ON td2.id = v2.trip_day_id
+              JOIN trip_days td2 ON td2.id = v2.trip_day_id
           JOIN trips t ON t.id = l.trip_id
-        WHERE l.is_current = true AND t.is_archived = false
+            WHERE l.is_current = true AND t.is_archived = false
           AND NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = v.trip_id UNION ALL SELECT p.parent_trip_id, p.is_archived FROM trips p JOIN ancestors a ON p.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived)
-          AND NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = v2.trip_id UNION ALL SELECT p.parent_trip_id, p.is_archived FROM trips p JOIN ancestors a ON p.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived)
+              AND NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = v2.trip_id UNION ALL SELECT p.parent_trip_id, p.is_archived FROM trips p JOIN ancestors a ON p.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived)
           AND td.is_archived = false AND td2.is_archived = false
-          AND v.is_archived = false AND v2.is_archived = false
+              AND v.is_archived = false AND v2.is_archived = false
           AND rv.geometry IS NOT NULL
-      `);
-      return {
-        type: 'FeatureCollection',
-        features: [
-          ...points.map((point) => ({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: point.location },
-            properties: {
-              visitId: point.visitId,
-              tripId: point.tripId,
-              dayId: point.dayId,
-              placeId: point.placeId,
-              name: point.name,
-              kind: 'visit',
-              localDate: point.localDate,
-              locationConfidence: point.locationConfidence,
-            },
-          })),
-          ...routes.map((route) => ({
-            type: 'Feature',
-            geometry: JSON.parse(String(route.geojson)),
-            properties: {
-              tripId: route.trip_id,
-              dayId: route.day_id,
-              legId: route.leg_id,
-              routeVersionId: route.route_version_id,
-              confidence: route.confidence,
-              transportMode: route.transport_mode,
-              movementConfidence: route.movement_confidence,
-              localDate: route.local_date,
-              kind: 'route',
-            },
-          })),
-        ],
-      };
-    },
+          `);
+          return {
+            type: 'FeatureCollection',
+            features: [
+              ...points.map((point) => ({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: point.location },
+                properties: {
+                  visitId: point.visitId,
+                  tripId: point.tripId,
+                  dayId: point.dayId,
+                  placeId: point.placeId,
+                  name: point.name,
+                  kind: 'visit',
+                  localDate: point.localDate,
+                  locationConfidence: point.locationConfidence,
+                },
+              })),
+              ...routes.map((route) => ({
+                type: 'Feature',
+                geometry: JSON.parse(String(route.geojson)),
+                properties: {
+                  tripId: route.trip_id,
+                  dayId: route.day_id,
+                  legId: route.leg_id,
+                  routeVersionId: route.route_version_id,
+                  confidence: route.confidence,
+                  transportMode: route.transport_mode,
+                  movementConfidence: route.movement_confidence,
+                  localDate: route.local_date,
+                  kind: 'route',
+                },
+              })),
+            ],
+          };
+        },
+        { isolationLevel: 'repeatable read', accessMode: 'read only' },
+      ),
     close: () => client.end().then(() => undefined),
   };
 }

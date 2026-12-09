@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createAtlasStore } from '../../packages/database/src/atlas-store';
 import { connectTrips, disconnectTrips } from '../../packages/database/src/cross-trip-connection';
-import { legs, trips } from '../../packages/database/src/schema';
+import { legs, tripDays, trips, visits } from '../../packages/database/src/schema';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a disposable integration-test database.');
@@ -25,6 +25,68 @@ afterAll(async () => {
   await client.end();
 });
 describe('Cross-trip boundary connections', () => {
+  it('scopes timeline reads to the requested day while preserving inbound and outbound edges', async () => {
+    const [parent] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic scoped parent' })
+      .returning();
+    const [child] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic scoped child', parentTripId: parent.id })
+      .returning();
+    tripIds.push(parent.id, child.id);
+    const days = await db
+      .insert(tripDays)
+      .values(Array.from({ length: 32 }, (_, position) => ({ tripId: child.id, position })))
+      .returning();
+    const ordered = await db
+      .insert(visits)
+      .values(
+        days.flatMap((day) =>
+          [0, 1, 2].map((position) => ({ tripId: child.id, tripDayId: day.id, position })),
+        ),
+      )
+      .returning();
+    await db.insert(legs).values(
+      days.flatMap((_, index) =>
+        [0, 1].map((offset) => ({
+          tripId: child.id,
+          fromVisitId: ordered[index * 3 + offset].id,
+          toVisitId: ordered[index * 3 + offset + 1].id,
+        })),
+      ),
+    );
+    const [externalDay] = await db
+      .insert(tripDays)
+      .values({ tripId: parent.id, position: 0 })
+      .returning();
+    const [external] = await db
+      .insert(visits)
+      .values({ tripId: parent.id, tripDayId: externalDay.id, position: 0 })
+      .returning();
+    const [inbound, outbound] = await db
+      .insert(legs)
+      .values([
+        { tripId: parent.id, fromVisitId: external.id, toVisitId: ordered[0].id },
+        { tripId: child.id, fromVisitId: ordered[2].id, toVisitId: ordered[3].id },
+      ])
+      .returning();
+    const first = (await store.getTimeline(child.id, days[0].id)) as {
+      visits: { id: string }[];
+      legs: { id: string }[];
+      crossDayLegs: { id: string }[];
+    };
+    expect(first.visits.map((visit) => visit.id)).toEqual(ordered.slice(0, 3).map((v) => v.id));
+    expect(first.legs).toHaveLength(2);
+    expect(first.crossDayLegs.map((leg) => leg.id).sort()).toEqual(
+      [inbound.id, outbound.id].sort(),
+    );
+    const unrelated = (await store.getTimeline(child.id, days[31].id)) as typeof first;
+    expect(unrelated.legs).toHaveLength(2);
+    expect(unrelated.crossDayLegs).toHaveLength(0);
+    expect(await store.getTimeline(parent.id, days[0].id)).toBeNull();
+  });
+
   it('records, reconnects and archives an explicit Leg within one trip family', async () => {
     const [parent] = await db.insert(trips).values({ title: 'Synthetic Japan trip' }).returning();
     const [child] = await db
