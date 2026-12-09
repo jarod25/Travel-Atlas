@@ -129,8 +129,8 @@ export interface AtlasStore {
 }
 
 /** All geographic data stays behind the REST API; no routes are interpolated. */
-export function createAtlasStore(databaseUrl: string): AtlasStore {
-  const client = postgres(databaseUrl);
+export function createAtlasStore(databaseUrl: string, maxConnections?: number): AtlasStore {
+  const client = postgres(databaseUrl, { max: maxConnections ?? 10, idle_timeout: 30 });
   const db = drizzle(client);
 
   return {

@@ -1,0 +1,65 @@
+# MVP-0: production access and public demo
+
+Status: requirements accepted; technical design proposed; implementation incomplete.
+
+The owner requires a publicly readable production atlas with owner-only editing,
+a separate non-persistent interactive demo and an independently hosted staging
+environment. Production and demo must be ready before MVP-0 deployment. Continue
+Lot 5 consolidation before starting Lot 6 acceptance. Keep the existing monorepo
+and release workflow; a public demo is not a deployment of the develop branch.
+
+## Proposed boundaries
+
+- Production retains the real PostgreSQL/PostGIS store. Authenticate the owner
+  server-side and authorize every write and private read. Public readers receive
+  explicitly published data only. Do not expose the existing unrestricted API,
+  raw backups, archived/private trips, historical evidence or unpublished
+  coordinates by default. Hiding buttons alone is not authorization.
+- Prefer an explicitly generated public projection, served from static assets
+  or a bounded read API. Measure its trade-offs against live filtered queries.
+  Publication and withdrawal must be explicit; account for linked Places,
+  cross-trip Legs, geometry, metadata, nested Trips and cached copies.
+- The demo uses the same UI and synthetic fixtures with isolated transient
+  browser memory and a transport adapter implementing the existing API contract.
+  Reload/reset discards changes. Do not use persistent browser storage for demo
+  records, a shared writable database, production credentials, or production
+  endpoints. Support local import/export where practical; a deliberate download
+  is not server-side persistence. Disable unavailable operations explicitly.
+  External geographic services must be approved, bounded and disclosed; do not
+  log personal input. Test parity with the production workflows.
+- Staging remains private and isolated, with a separate database and credentials.
+  Its host and deployment are out of scope for this increment.
+- Keep hostname configuration external. Do not hardcode DNS names, credentials,
+  or assume that the production and demo hosts have already been provisioned.
+
+## Shared VPS budget
+
+Serve built assets rather than a Vite development server. Prefer one persistent
+API process for production, a browser-only demo and the existing shared reverse
+proxy; avoid additional services unless measured needs justify them. PostgreSQL
+may share a cluster with other applications but not databases or roles.
+
+The API's connection pool is initially capped at four concurrent connections,
+configurable using ATLAS_DB_POOL_MAX (1–32). Four is an initial engineering
+choice, not a measured optimum. Tune it against actual concurrency and memory
+on the VPS. Measure idle and active RSS, CPU, DB connections, query counts,
+response size, concurrent requests, import/archive peaks and latency. Preserve
+full-fidelity geometry and history; optimize display projections independently.
+
+## Required release checks
+
+- Anonymous requests cannot mutate records, retrieve full backups, enumerate
+  unpublished records or bypass authorization through direct HTTP requests.
+- The owner can authenticate and edit with persistent results; logout revokes
+  access. Verify session expiry, CSRF protections, rate limits and secure cookies.
+- A public view exposes only approved fields and published records, including
+  nested and cross-trip links. No cache contains private responses.
+- Two independent demo sessions cannot see each other's edits. Refresh resets
+  the demo; there are no writes to production or persistent demo storage.
+- Local and staging workflows retain existing behavior; test import/export,
+  archives, route proposals and responsiveness. No live provider calls in CI.
+- Before public deployment: complete security review, measure resource use,
+  test backups/restoration and verify live provider policies and quotas.
+
+No remote exposure is authorized by this document alone. The existing local
+API remains unsuitable for direct public exposure until the gates above pass.
