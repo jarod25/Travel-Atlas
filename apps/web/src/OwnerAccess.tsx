@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { App } from './App';
+import { EditorWorkspace } from './lazy-editor';
 import { PublicAtlas } from './PublicAtlas';
 import { accessScreen, adminBasePath } from './access-screen';
 import { advanceSession, sessionGeneration, subscribeSessionLoss } from './session-boundary';
@@ -155,7 +155,7 @@ export function OwnerAccess() {
   if (!session) return <p role="status">{error || 'Checking access…'}</p>;
   const screen = accessScreen(session, pathname);
   if (screen === 'public') return <PublicAtlas />;
-  if (session.mode === 'local') return <App />;
+  if (session.mode === 'local') return <EditorWorkspace />;
   if (screen === 'editor') {
     return (
       <>
@@ -165,7 +165,7 @@ export function OwnerAccess() {
           </button>
           {error && <span role="alert">{error}</span>}
         </div>
-        <App basePath={session.publicView ? adminBasePath : ''} />
+        <EditorWorkspace basePath={session.publicView ? adminBasePath : ''} />
       </>
     );
   }

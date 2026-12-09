@@ -45,3 +45,13 @@ The compiled Linux smoke test verifies a clean signal exit. The supervisor's
 stop timeout must account for long-running requests; this does not guarantee
 that every request finishes before a forced stop. No public exposure, container
 resource limits or production deployment are enabled by these changes.
+
+## Deferred editor JavaScript
+
+The owner editor and its Mantine providers load in a separate dynamic chunk
+only after successful authentication (or in local/demo mode). Public map
+visitors and unauthenticated login screens do not request that chunk. Global
+styles are retained in the initial build to preserve styling precedence.
+A compiled browser regression checks the actual network requests before and
+after login. This reduces initial JavaScript transfer and parsing, not server
+heap directly. The exact transfer saving depends on compression and cache.
