@@ -46,11 +46,12 @@ export function registerHeavyReadGate(app: FastifyInstance) {
     if (route.method !== 'GET') return;
     const map = route.url === '/api/v1/explore/geojson';
     const archive = route.url === '/api/v1/archives/native';
-    if (!map && !archive) return;
+    const tile = route.url === '/api/v1/explore/routes/tiles/:z/:x/:y';
+    if (!map && !archive && !tile) return;
     const handler = route.handler;
     route.handler = function (request, reply) {
       const query = request.query as { overview?: boolean } | undefined;
-      const weight = map && query?.overview === true ? 1 : 2;
+      const weight = tile || (map && query?.overview === true) ? 1 : 2;
       return run(reply, weight, () => handler.call(this, request, reply));
     };
   });
