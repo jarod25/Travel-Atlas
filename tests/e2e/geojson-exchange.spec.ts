@@ -62,6 +62,11 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
     buffer: Buffer.from(JSON.stringify(document)),
   });
   await expect(dialog.getByText('2. Analyze and map features')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Deselect all points', exact: true }).click();
+  await expect(dialog.getByText('0 of 2 points selected')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Review selected features' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Select all points', exact: true }).click();
+  await expect(dialog.getByText('2 of 2 points selected')).toBeVisible();
   await dialog.getByLabel('Attach this line to the selected Leg').check();
   await dialog.getByRole('button', { name: 'Review selected features' }).click();
   await expect(dialog.getByText('2 new · 1 duplicate(s) skipped · 0 conflict(s)')).toBeVisible();
@@ -87,6 +92,7 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
   const pending = page.waitForEvent('download');
   await exportButton.click();
   const download = await pending;
+  expect(download.url()).toContain('/api/v1/explore/export.geojson?tripId=' + trip.id);
   const path = await download.path();
   if (!path) throw new Error('Expected downloaded GeoJSON');
   const exported = JSON.parse(await readFile(path, 'utf8'));
@@ -97,4 +103,59 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
       (item: { properties: { kind: string } }) => item.properties.kind === 'route',
     ).geometry,
   ).toEqual(line.geometry);
+
+  // The export uses server filters and exact geometry, not the displayed collection.
+  await page.locator('#explore-transport').selectOption('train');
+  await expect(exportButton).toBeEnabled();
+  const filteredPending = page.waitForEvent('download');
+  await exportButton.click();
+  const filteredDownload = await filteredPending;
+  expect(filteredDownload.url()).toContain('transportMode=train');
+  const filteredPath = await filteredDownload.path();
+  if (!filteredPath) throw new Error('Expected filtered GeoJSON download');
+  const filtered = JSON.parse(await readFile(filteredPath, 'utf8'));
+  expect(filtered.features).toHaveLength(1);
+  expect(filtered.features[0].geometry).toEqual(line.geometry);
+});
+
+test('A saved import is not reported as failed when refreshing Explore fails', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/explore');
+  await page.getByRole('button', { name: 'Import GeoJSON', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import GeoJSON' });
+  const name = 'Synthetic refresh failure ' + Date.now();
+  const document = {
+    type: 'Feature',
+    properties: { name },
+    geometry: { type: 'Point', coordinates: [12.34567, 23.45678] },
+  };
+  await dialog.getByLabel('GeoJSON file').setInputFiles({
+    name: 'refresh.geojson',
+    mimeType: 'application/geo+json',
+    buffer: Buffer.from(JSON.stringify(document)),
+  });
+  await dialog.getByLabel('Allow distinct Places', { exact: false }).check();
+  await dialog.getByRole('button', { name: 'Review selected features' }).click();
+  await expect(dialog.getByText('1 new · 0 duplicate(s) skipped · 0 conflict(s)')).toBeVisible();
+  await page.route('**/api/v1/explore/geojson?overview=true', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: '{"error":"Synthetic outage"}',
+    }),
+  );
+  await dialog.getByRole('button', { name: 'Confirm GeoJSON import' }).click();
+  await expect(dialog.getByText('Import saved', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('alert')).toContainText('Do not import again');
+  await expect(dialog.getByRole('button', { name: 'Confirm GeoJSON import' })).toHaveCount(0);
+  await page.unroute('**/api/v1/explore/geojson?overview=true');
+  await dialog.getByRole('button', { name: 'Retry view refresh' }).click();
+  await expect(dialog.getByRole('button', { name: 'Retry view refresh' })).toHaveCount(0);
+  const response = await request.get('/api/v1/places?q=' + encodeURIComponent(name));
+  expect(response.ok()).toBe(true);
+  const places = await response.json();
+  expect(places.filter((place: { name: string }) => place.name === name)).toHaveLength(1);
 });

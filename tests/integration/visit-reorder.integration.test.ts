@@ -17,7 +17,11 @@ const url = process.env.DATABASE_URL;
 if (!url) {
   throw new Error('DATABASE_URL must point to a disposable integration-test database.');
 }
-const client = postgres(url, { max: 5 });
+let capturedQueries: string[] | null = null;
+const client = postgres(url, {
+  max: 5,
+  debug: (_connection, query) => capturedQueries?.push(query),
+});
 const db = drizzle(client);
 const tripIds: string[] = [];
 
@@ -46,6 +50,78 @@ async function fixture() {
 }
 
 describe('Atomic visit reordering', () => {
+  it('batches a 128-Visit permutation and restores every original Leg on undo', async () => {
+    const [trip] = await db.insert(trips).values({ title: 'Synthetic large reorder' }).returning();
+    tripIds.push(trip.id);
+    const [day] = await db.insert(tripDays).values({ tripId: trip.id, position: 0 }).returning();
+    const active = await db
+      .insert(visits)
+      .values(
+        Array.from({ length: 128 }, (_, position) => ({
+          tripId: trip.id,
+          tripDayId: day.id,
+          position,
+        })),
+      )
+      .returning();
+    const ids = active.map((visit) => visit.id);
+    const [archived] = await db
+      .insert(visits)
+      .values({ tripId: trip.id, tripDayId: day.id, position: 32, isArchived: true })
+      .returning();
+    const original = await db
+      .insert(legs)
+      .values(
+        ids.slice(1).map((toVisitId, index) => ({
+          tripId: trip.id,
+          fromVisitId: ids[index],
+          toVisitId,
+          transportMode: 'walking' as const,
+          transportConfidence: 'confirmed' as const,
+        })),
+      )
+      .returning();
+    const reverse = [...ids].reverse();
+    capturedQueries = [];
+    let statements: string[];
+    try {
+      const changed = await reorderVisitsInDay(db, {
+        tripId: trip.id,
+        tripDayId: day.id,
+        orderedVisitIds: reverse,
+      });
+      expect(changed).toEqual({ changed: true, archivedLegCount: 127, newLegCount: 127 });
+      statements = [...capturedQueries];
+    } finally {
+      capturedQueries = null;
+    }
+    // Count statements observed by the PostgreSQL driver, not estimated timings.
+    expect(
+      statements.filter((query) => /UPDATE visits AS v SET position/i.test(query)),
+    ).toHaveLength(2);
+    expect(statements.filter((query) => /update "legs"/i.test(query))).toHaveLength(1);
+    expect(statements.filter((query) => /insert into "legs"/i.test(query))).toHaveLength(1);
+    const after = await db.select().from(visits).where(eq(visits.tripDayId, day.id));
+    expect(
+      after
+        .filter((visit) => !visit.isArchived)
+        .sort((a, b) => a.position - b.position)
+        .map((visit) => visit.id),
+    ).toEqual(reverse);
+    expect(after.find((visit) => visit.id === archived.id)).toEqual(archived);
+
+    await reorderVisitsInDay(db, {
+      tripId: trip.id,
+      tripDayId: day.id,
+      orderedVisitIds: ids,
+    });
+    const allLegs = await db.select().from(legs).where(eq(legs.tripId, trip.id));
+    expect(allLegs).toHaveLength(254);
+    const current = allLegs.filter((leg) => leg.isCurrent);
+    expect(current.map((leg) => leg.id).sort()).toEqual(original.map((leg) => leg.id).sort());
+    expect(current.every((leg) => leg.transportConfidence === 'confirmed')).toBe(true);
+  });
+
   it('reorders the timeline and keeps old legs as history', async () => {
     const { trip, day, ids } = await fixture();
     const change = await reorderVisitsInDay(db, {

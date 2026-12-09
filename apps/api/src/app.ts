@@ -1,6 +1,17 @@
 import Fastify from 'fastify';
-import { find as findTimeZones } from 'geo-tz';
-import { GeoJsonError, inspectGeoJson } from '@travel-atlas/database';
+import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
+import { registerHeavyReadGate } from './heavy-read-gate.js';
+import {
+  ArchiveError,
+  archiveLimit,
+  archiveJsonChunks,
+  GeoJsonError,
+  ExploreBudgetError,
+  inspectArchive,
+  inspectGeoJson,
+  validRouteTile,
+} from '@travel-atlas/database';
 import type { AtlasStore, GeoJsonRequest } from '@travel-atlas/database';
 
 const uuid = { type: 'string', format: 'uuid' } as const;
@@ -26,6 +37,7 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
   app.get('/health', async () => ({ status: 'ok' }));
 
   if (!store) return app;
+  registerHeavyReadGate(app);
 
   app.get<{ Querystring: { includeArchived?: boolean } }>(
     '/api/v1/trips',
@@ -575,8 +587,10 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
     async (request, reply) => {
       const positions = await store.getLegEndpointCoordinates(request.params.legId);
       if (!positions) return reply.code(404).send({ error: 'Current Leg not found' });
+      // Load the geographic timezone dataset only when recorded coordinates need it.
+      const findTimeZones = positions.from || positions.to ? (await import('geo-tz')).find : null;
       const suggest = (point: [number, number] | null) =>
-        point ? findTimeZones(point[1], point[0]) : [];
+        point && findTimeZones ? findTimeZones(point[1], point[0]) : [];
       return {
         departure: suggest(positions.from),
         arrival: suggest(positions.to),
@@ -1089,6 +1103,48 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       return reply.code(201).send(place);
     },
   );
+  app.get('/api/v1/archives/native', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      const archive = await store.exportArchive();
+      const stream = Readable.from(archiveJsonChunks(archive.manifest, archive.tables), {
+        objectMode: false,
+        highWaterMark: 64 * 1024,
+      });
+      const completion = finished(stream, { cleanup: true });
+      reply
+        .header('Content-Disposition', 'attachment; filename="travel-atlas.atlas-backup.json"')
+        .type('application/json')
+        .send(stream);
+      try {
+        await completion;
+      } catch {
+        // Fastify handles stream errors and closes the partial response.
+      }
+      return reply;
+    } catch (error) {
+      if (error instanceof ArchiveError) {
+        return reply.code(422).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+  app.post<{ Body: unknown }>(
+    '/api/v1/archives/verify',
+    { bodyLimit: archiveLimit },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      try {
+        return inspectArchive(request.body);
+      } catch (error) {
+        if (error instanceof ArchiveError) {
+          return reply.code(422).send({ error: error.message });
+        }
+        throw error;
+      }
+    },
+  );
+  // There is intentionally no HTTP restore route for the active database.
   const importBody = {
     type: 'object',
     additionalProperties: false,
@@ -1173,6 +1229,170 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       }
     },
   );
-  app.get('/api/v1/explore/geojson', async () => store.getExplore());
+  app.get<{
+    Querystring: {
+      tripId?: string;
+      overview?: boolean;
+      cell?: string;
+      fromDate?: string;
+      toDate?: string;
+      transportMode?: string;
+      confidence?: string;
+    };
+  }>(
+    '/api/v1/explore/geojson',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            tripId: uuid,
+            overview: { type: 'boolean' },
+            cell: { type: 'string', pattern: '^[0-2]:[0-9]{1,5}:[0-9]{1,5}$' },
+            fromDate: { type: 'string', format: 'date' },
+            toDate: { type: 'string', format: 'date' },
+            transportMode: { type: 'string', maxLength: 32 },
+            confidence: { type: 'string', enum: ['confirmed', 'estimated', 'unknown'] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { tripId, overview, cell, fromDate, toDate, transportMode, confidence } = request.query;
+      if (!overview) {
+        try {
+          return await store.getExplore(tripId);
+        } catch (error) {
+          if (error instanceof ExploreBudgetError) {
+            return reply.code(413).send({ error: error.message });
+          }
+          throw error;
+        }
+      }
+      let region;
+      if (cell) {
+        const [level, x, y] = cell.split(':').map(Number);
+        const scale = 0.2 * 10 ** level;
+        if (x >= 360 * scale || y >= 180 * scale) {
+          return reply.code(400).send({ error: 'Invalid overview cell' });
+        }
+        region = { level, x, y };
+      }
+      return store.getExplore(tripId, {
+        fromDate,
+        toDate,
+        transportMode,
+        confidence,
+        cell: region,
+      });
+    },
+  );
+  app.get<{
+    Querystring: {
+      tripId?: string;
+      fromDate?: string;
+      toDate?: string;
+      transportMode?: string;
+      confidence?: string;
+    };
+  }>(
+    '/api/v1/explore/export.geojson',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            tripId: uuid,
+            fromDate: { type: 'string', format: 'date' },
+            toDate: { type: 'string', format: 'date' },
+            transportMode: { type: 'string', maxLength: 32 },
+            confidence: { type: 'string', enum: ['confirmed', 'estimated', 'unknown'] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]);
+      const stream = Readable.from(store.streamExploreExport(request.query, signal), {
+        objectMode: false,
+        highWaterMark: 64 * 1024,
+        signal,
+      });
+      const abort = () => {
+        if (!reply.raw.writableFinished) controller.abort();
+      };
+      reply.raw.once('close', abort);
+      const completion = finished(stream, { cleanup: true });
+      reply
+        .header('Cache-Control', 'private, no-store')
+        .header('Content-Disposition', 'attachment; filename="travel-atlas-visible.geojson"')
+        .type('application/geo+json')
+        .send(stream);
+      try {
+        // Keep the heavy read slot until cursor cleanup completes, even on disconnect.
+        await completion;
+      } catch {
+        // Fastify owns stream error handling (including partial HTTP responses).
+      } finally {
+        reply.raw.off('close', abort);
+      }
+      return reply;
+    },
+  );
+  // Vector route tiles are display-only; retain the existing exact GeoJSON API.
+  app.get<{
+    Params: { z: number; x: number; y: number };
+    Querystring: {
+      tripId?: string;
+      fromDate?: string;
+      toDate?: string;
+      transportMode?: string;
+      confidence?: string;
+      includeVisits?: boolean;
+    };
+  }>(
+    '/api/v1/explore/routes/tiles/:z/:x/:y',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['z', 'x', 'y'],
+          properties: {
+            z: { type: 'integer', minimum: 5, maximum: 18 },
+            x: { type: 'integer', minimum: 0 },
+            y: { type: 'integer', minimum: 0 },
+          },
+          additionalProperties: false,
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            tripId: uuid,
+            includeVisits: { type: 'boolean' },
+            fromDate: { type: 'string', format: 'date' },
+            toDate: { type: 'string', format: 'date' },
+            transportMode: { type: 'string', maxLength: 32 },
+            confidence: { type: 'string', enum: ['confirmed', 'estimated', 'unknown'] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { z, x, y } = request.params;
+      if (!validRouteTile(z, x, y)) {
+        return reply.code(400).send({ error: 'Invalid route tile' });
+      }
+      reply.header('Cache-Control', 'private, no-store');
+      const tile = await store.getRouteTile({ ...request.query, z, x, y });
+      if (tile.status === 'too_large') {
+        return reply.code(413).send({ error: 'Route tile too dense; zoom in or select a trip' });
+      }
+      return reply.type('application/vnd.mapbox-vector-tile').send(tile.data);
+    },
+  );
   return app;
 }

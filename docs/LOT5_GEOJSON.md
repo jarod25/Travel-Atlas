@@ -38,3 +38,12 @@ API: POST /api/v1/geojson/inspect (document), /geojson/analyze (sourceName,
 document, pointIndexes, optional lineIndex, legId, legRevision, allowDistinct),
 and /geojson/confirm (same request and reviewToken). GET
 /api/v1/explore/geojson returns active stored features.
+
+## Consolidation
+
+Point duplicate analysis batches all selected features into one SQL query,
+returning only one summary per feature. Importing a new selected route or
+explicitly restoring another historical version invalidates pending routing
+proposals on that Leg without deleting their history. Route history is read
+from one consistent database snapshot. Geometry precision in history is
+aligned with the Explore export.

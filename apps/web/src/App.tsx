@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Group, Modal, TextInput } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { atlasApi } from './api';
+import { AtlasHttpError, atlasApi, exploreExportUrl } from './api';
 import type {
   FeatureCollection,
   ArchivedVisitRow,
@@ -15,18 +15,32 @@ import type {
 } from './api';
 import { MapCanvas } from './MapCanvas';
 import type { ColorMode } from './MapCanvas';
-import { emptyFeatures, visibleFeatures } from './map-data';
+import { routeTileTemplate } from './route-tile-transport';
+import type { MapBounds } from './map-bounds';
+import { descendantTripIds, emptyFeatures, visibleFeatures } from './map-data';
 import { describeLeg, describeLegTimes } from './leg-display';
 import { describeLegDuration } from './time-zones';
 import { resolveTripPeriod } from './trip-period';
+import { indexFirstBy, orderTrips } from './trip-tree';
 import { RouteReview } from './RouteReview';
 import { GeocodeSearch } from './GeocodeSearch';
+import { schedulePlaceSearch } from './place-search';
 import { GeoJsonTools } from './GeoJsonTools';
+import { ArchiveTools } from './ArchiveTools';
 
 type View = 'explore' | 'trips' | 'editor';
 type MobilePanel = 'timeline' | 'map';
 
 const lastEditorTripKey = 'travel-atlas:last-editor-trip';
+const colorPreferenceKey = 'travel-atlas:map-colors';
+
+function readColorPreference(): ColorMode {
+  try {
+    return window.localStorage.getItem(colorPreferenceKey) === 'transport' ? 'transport' : 'trip';
+  } catch {
+    return 'trip';
+  }
+}
 
 function isTripActive(trip: Trip): boolean {
   return !trip.isArchived && !trip.archivedByParent;
@@ -175,7 +189,14 @@ export function App() {
     const value = exploreParams().get('certainty');
     return value === 'confirmed' || value === 'estimated' || value === 'unknown' ? value : 'all';
   });
-  const [colorBy, setColorBy] = useState<ColorMode>('trip');
+  const [colorBy, setColorBy] = useState<ColorMode>(readColorPreference);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(colorPreferenceKey, colorBy);
+    } catch {
+      // Optional browser preference; filtering still works.
+    }
+  }, [colorBy]);
   const [routePreview, setRoutePreview] = useState<Feature | null>(null);
   const [selectedMapItem, setSelectedMapItem] = useState<Feature['properties'] | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -186,11 +207,63 @@ export function App() {
     (TripDay & { tripTitle: string; depth: number })[]
   >([]);
   const [dayId, setDayId] = useState<string | null>(() => readLocation().dayId);
-  const [timeline, setTimeline] = useState<Timeline | null>(null);
-  const [archivedVisits, setArchivedVisits] = useState<ArchivedVisitRow[]>([]);
+  const [loadedTimeline, setTimeline] = useState<Timeline | null>(null);
+  const [loadedArchivedVisits, setArchivedVisits] = useState<ArchivedVisitRow[]>([]);
+  const timeline =
+    loadedTimeline?.day.id === dayId && loadedTimeline.day.tripId === tripId
+      ? loadedTimeline
+      : null;
+  const archivedVisits = timeline ? loadedArchivedVisits : [];
   const [visitVisibility, setVisitVisibility] = useState<'active' | 'archived' | 'all'>('active');
   const [places, setPlaces] = useState<Place[]>([]);
-  const [features, setFeatures] = useState<FeatureCollection>(emptyFeatures);
+  const [overviewCell, setOverviewCell] = useState<string | undefined>();
+  const worldOverview = view === 'explore' && !tripId;
+  const scope = useMemo(
+    () => ({
+      enabled: view === 'explore' || (view === 'editor' && Boolean(tripId)),
+      tripId,
+      fallbackOverview:
+        view === 'explore'
+          ? {
+              fromDate: filterFrom || undefined,
+              toDate: filterTo || undefined,
+              transportMode: filterMode || undefined,
+              confidence: filterConfidence === 'all' ? undefined : filterConfidence,
+            }
+          : {},
+      overview: worldOverview
+        ? {
+            cell: overviewCell,
+            fromDate: filterFrom || undefined,
+            toDate: filterTo || undefined,
+            transportMode: filterMode || undefined,
+            confidence: filterConfidence === 'all' ? undefined : filterConfidence,
+          }
+        : undefined,
+    }),
+    [view, tripId, worldOverview, overviewCell, filterFrom, filterTo, filterMode, filterConfidence],
+  );
+  const mapKey = JSON.stringify(scope);
+  const [loadedMap, setLoadedMap] = useState<{
+    key: string;
+    data: FeatureCollection;
+    aggregated?: boolean;
+  } | null>(null);
+  const features = loadedMap?.key === mapKey ? loadedMap.data : emptyFeatures;
+  const fallbackMap = loadedMap?.key === mapKey && loadedMap.aggregated === true;
+  const tilesOnly = features.routeDisplay === 'tiles-only';
+  const mapScope = useRef({ scope, key: mapKey });
+  const mapRequest = useRef<AbortController | null>(null);
+  const [mapLoading, setMapLoading] = useState(false);
+  const overviewBounds = useMemo<MapBounds | undefined>(() => {
+    if (!worldOverview || !overviewCell) return undefined;
+    const [level, x, y] = overviewCell.split(':').map(Number);
+    const scale = 0.2 * 10 ** level;
+    return [
+      [x / scale - 180, y / scale - 90],
+      [(x + 1) / scale - 180, (y + 1) / scale - 90],
+    ];
+  }, [worldOverview, overviewCell]);
   const [tripName, setTripName] = useState('');
   const [newTripParentId, setNewTripParentId] = useState('');
   const [nextDayFirstVisit, setNextDayFirstVisit] = useState<VisitRow | null>(null);
@@ -204,6 +277,7 @@ export function App() {
   const [dayDate, setDayDate] = useState('');
   const [editedDayDate, setEditedDayDate] = useState('');
   const [placeQuery, setPlaceQuery] = useState('');
+  const [placesLoading, setPlacesLoading] = useState(false);
   const [placeLon, setPlaceLon] = useState('');
   const [placeLat, setPlaceLat] = useState('');
   const [placeConfidence, setPlaceConfidence] = useState<'confirmed' | 'estimated' | 'unknown'>(
@@ -213,6 +287,7 @@ export function App() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('timeline');
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [visitPlaceQuery, setVisitPlaceQuery] = useState('');
+  const [visitPlacesLoading, setVisitPlacesLoading] = useState(false);
   const [visitPlaceId, setVisitPlaceId] = useState('');
   const [visitPlaces, setVisitPlaces] = useState<Place[]>([]);
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
@@ -370,14 +445,49 @@ export function App() {
     setArchivedVisits(archived);
   }, []);
   const loadExplore = useCallback(async () => {
-    setFeatures(await atlasApi.explore());
+    const { scope, key } = mapScope.current;
+    mapRequest.current?.abort();
+    if (!scope.enabled) {
+      setMapLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    mapRequest.current = controller;
+    setMapLoading(true);
+    try {
+      let data;
+      let aggregated = false;
+      try {
+        data = await atlasApi.explore(scope.tripId, controller.signal, scope.overview);
+      } catch (cause) {
+        if (
+          controller.signal.aborted ||
+          scope.overview ||
+          !(cause instanceof AtlasHttpError) ||
+          cause.status !== 413
+        )
+          throw cause;
+        data = await atlasApi.explore(scope.tripId, controller.signal, scope.fallbackOverview);
+        aggregated = true;
+      }
+      if (!controller.signal.aborted) setLoadedMap({ key, data, aggregated });
+    } catch (cause) {
+      if (!controller.signal.aborted) throw cause;
+    } finally {
+      if (!controller.signal.aborted) setMapLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    void execute(async () => {
-      await Promise.all([loadTrips(), loadExplore()]);
-    });
-  }, [execute, loadTrips, loadExplore]);
+    void execute(loadTrips);
+  }, [execute, loadTrips]);
+
+  useEffect(() => {
+    mapScope.current = { scope, key: mapKey };
+    setLoadedMap(null);
+    void loadExplore().catch((cause: unknown) => setError(String(cause)));
+    return () => mapRequest.current?.abort();
+  }, [scope, mapKey, loadExplore]);
 
   useEffect(() => {
     if (!tripId) {
@@ -427,19 +537,19 @@ export function App() {
   }, [tripId, dayId]);
 
   useEffect(() => {
-    let active = true;
-    atlasApi
-      .places(placeQuery)
-      .then((result) => {
-        if (active) setPlaces(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(String(cause));
-      });
-    return () => {
-      active = false;
-    };
-  }, [placeQuery]);
+    if (view !== 'editor' || !tripId || !dayId) {
+      setPlacesLoading(false);
+      return;
+    }
+    setPlacesLoading(true);
+    return schedulePlaceSearch(
+      placeQuery,
+      atlasApi.places,
+      setPlaces,
+      (cause) => setError(String(cause)),
+      () => setPlacesLoading(false),
+    );
+  }, [view, tripId, dayId, placeQuery]);
 
   useEffect(() => {
     let active = true;
@@ -542,33 +652,27 @@ export function App() {
       active = false;
     };
   }, [tripId, followingDay?.id, followingDay?.revision, followingDay?.isArchived]);
-  const activeTrips = trips.filter(isTripActive);
+  const activeTrips = useMemo(() => trips.filter(isTripActive), [trips]);
   const recentTrips = activeTrips.slice(0, 3);
   const lastEditorTrip = activeTrips.find((trip) => trip.id === lastEditorTripId);
   const visibleSubtrips = trips.filter(
     (trip) => trip.parentTripId === tripId && (showArchived || isTripActive(trip)),
   );
   const displayedTrips = showArchived ? trips : activeTrips;
-  const orderedTrips = useMemo(() => {
-    const ordered: Array<{ trip: Trip; depth: number }> = [];
-    const visited = new Set<string>();
-    const visit = (parentId: string | null, depth: number) => {
-      for (const trip of displayedTrips.filter((item) => item.parentTripId === parentId)) {
-        if (visited.has(trip.id)) continue;
-        visited.add(trip.id);
-        ordered.push({ trip, depth });
-        visit(trip.id, depth + 1);
-      }
-    };
-    visit(null, 0);
-    for (const trip of displayedTrips) if (!visited.has(trip.id)) visit(trip.parentTripId, 0);
-    return ordered;
-  }, [displayedTrips]);
+  const orderedTrips = useMemo(() => orderTrips(displayedTrips), [displayedTrips]);
+  const incomingLegs = useMemo(
+    () => indexFirstBy(timeline?.legs ?? [], (leg) => leg.toVisitId),
+    [timeline],
+  );
+  const timelineVisitIds = useMemo(
+    () => new Set(timeline?.visits.map((visit) => visit.id)),
+    [timeline],
+  );
   useEffect(() => {
     setEditedDayDate(selectedDay?.localDate ?? '');
   }, [selectedDay?.id, selectedDay?.revision]);
   const outgoingCrossDay = timeline?.crossDayLegs.find((leg) =>
-    timeline.visits.some((visit) => visit.id === leg.fromVisitId),
+    timelineVisitIds.has(leg.fromVisitId),
   );
   const selectedVisit = timeline?.visits.find((visit) => visit.id === selectedVisitId);
   const selectedLeg = [...(timeline?.legs ?? []), ...(timeline?.crossDayLegs ?? [])].find(
@@ -579,23 +683,23 @@ export function App() {
     setVisitPlaceId(selectedVisit?.placeId ?? '');
   }, [selectedVisit?.id, selectedVisit?.revision]);
   useEffect(() => {
-    let active = true;
-    atlasApi
-      .places(visitPlaceQuery)
-      .then((result) => {
-        if (active) setVisitPlaces(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(String(cause));
-      });
-    return () => {
-      active = false;
-    };
-  }, [visitPlaceQuery]);
+    if (view !== 'editor' || !selectedVisit?.id) {
+      setVisitPlacesLoading(false);
+      return;
+    }
+    setVisitPlacesLoading(true);
+    return schedulePlaceSearch(
+      visitPlaceQuery,
+      atlasApi.places,
+      setVisitPlaces,
+      (cause) => setError(String(cause)),
+      () => setVisitPlacesLoading(false),
+    );
+  }, [view, selectedVisit?.id, visitPlaceQuery]);
   const sameDayLeg = Boolean(
     selectedLeg &&
-    timeline?.visits.some((visit) => visit.id === selectedLeg.fromVisitId) &&
-    timeline?.visits.some((visit) => visit.id === selectedLeg.toVisitId),
+    timelineVisitIds.has(selectedLeg.fromVisitId) &&
+    timelineVisitIds.has(selectedLeg.toVisitId),
   );
   const suggestedLegDate = sameDayLeg ? (selectedDay?.localDate ?? '') : '';
   const datetimeInput = (value: string | null) =>
@@ -660,30 +764,33 @@ export function App() {
   }, [selectedLeg?.id]);
   const displayed = useMemo(
     () =>
-      visibleFeatures(features, {
-        tripId,
-        tripIds: tripId
-          ? (() => {
-              const ids = new Set([tripId]);
-              let changed = true;
-              while (changed) {
-                changed = false;
-                for (const trip of trips) {
-                  if (trip.parentTripId && ids.has(trip.parentTripId) && !ids.has(trip.id)) {
-                    ids.add(trip.id);
-                    changed = true;
-                  }
-                }
-              }
-              return [...ids];
-            })()
-          : undefined,
-        fromDate: view === 'explore' ? filterFrom : '',
-        toDate: view === 'explore' ? filterTo : '',
-        transportMode: view === 'explore' ? filterMode : '',
-        confidence: view === 'explore' ? filterConfidence : 'all',
-      }),
-    [features, tripId, trips, view, filterFrom, filterTo, filterMode, filterConfidence],
+      worldOverview || fallbackMap
+        ? features
+        : visibleFeatures(features, {
+            tripId,
+            tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
+            fromDate: view === 'explore' ? filterFrom : '',
+            toDate: view === 'explore' ? filterTo : '',
+            transportMode: view === 'explore' ? filterMode : '',
+            confidence: view === 'explore' ? filterConfidence : 'all',
+          }),
+    [
+      features,
+      worldOverview,
+      fallbackMap,
+      tripId,
+      trips,
+      view,
+      filterFrom,
+      filterTo,
+      filterMode,
+      filterConfidence,
+    ],
+  );
+
+  useEffect(
+    () => setSelectedMapItem(null),
+    [tripId, view, filterFrom, filterTo, filterMode, filterConfidence],
   );
 
   useEffect(
@@ -692,9 +799,10 @@ export function App() {
   );
   const activePreview =
     view === 'editor' && routePreview?.properties.legId === selectedLegId ? routePreview : null;
-  const editorFeatures = activePreview
-    ? { ...displayed, features: [...displayed.features, activePreview] }
-    : displayed;
+  const editorFeatures = useMemo(() => {
+    if (!activePreview) return displayed;
+    return { ...displayed, features: [...displayed.features, activePreview] };
+  }, [displayed, activePreview]);
   const mapFocusKey = [tripId, dayId, selectedVisitId, selectedLegId, Boolean(activePreview)].join(
     ':',
   );
@@ -717,21 +825,33 @@ export function App() {
     };
   }, [displayed, view, dayId, selectedVisitId, selectedLegId, activePreview]);
 
+  function selectExploreFeature(properties: Feature['properties']) {
+    if (worldOverview && properties.kind === 'cluster' && properties.clusterCell) {
+      setOverviewCell(properties.clusterCell);
+      setSelectedMapItem(null);
+      return;
+    }
+    setSelectedMapItem(properties);
+  }
+
   function openMapFeature(properties: Feature['properties']) {
     if (!properties.tripId) return;
     navigate('editor', properties.tripId, properties.dayId ?? null);
     setSelectedVisitId(properties.kind === 'visit' ? (properties.visitId ?? null) : null);
     setSelectedLegId(properties.kind === 'route' ? (properties.legId ?? null) : null);
-    setMobilePanel('timeline');
+    setMobilePanel('map');
   }
 
   function selectEditorMapFeature(properties: Feature['properties']) {
-    if (properties.dayId && days.some((day) => day.id === properties.dayId)) {
+    if (properties.kind === 'cluster') return;
+    if (properties.tripId && properties.tripId !== tripId) {
+      navigate('editor', properties.tripId, properties.dayId ?? null);
+    } else if (properties.dayId && days.some((day) => day.id === properties.dayId)) {
       setDayId(properties.dayId);
     }
     setSelectedVisitId(properties.kind === 'visit' ? (properties.visitId ?? null) : null);
     setSelectedLegId(properties.kind === 'route' ? (properties.legId ?? null) : null);
-    setMobilePanel('timeline');
+    setMobilePanel('map');
   }
 
   async function addTrip() {
@@ -1256,7 +1376,10 @@ export function App() {
             <select
               aria-label="Filter map by trip"
               value={tripId ?? ''}
-              onChange={(e) => setTripId(e.target.value || null)}
+              onChange={(e) => {
+                setOverviewCell(undefined);
+                setTripId(e.target.value || null);
+              }}
             >
               <option value="">All trips</option>
               {activeTrips.map((trip) => (
@@ -1352,7 +1475,43 @@ export function App() {
               Clear filters
             </button>
           </div>
-          <GeoJsonTools exportFeatures={displayed} onImported={loadExplore} />
+          {mapLoading && <p role="status">Loading map data…</p>}
+          <GeoJsonTools
+            exportUrl={exploreExportUrl(tripId, {
+              fromDate: filterFrom || undefined,
+              toDate: filterTo || undefined,
+              transportMode: filterMode || undefined,
+              confidence: filterConfidence === 'all' ? undefined : filterConfidence,
+            })}
+            exportDisabled={
+              mapLoading || (!worldOverview && !tilesOnly && displayed.features.length === 0)
+            }
+            onImported={loadExplore}
+          />
+          {fallbackMap && (
+            <p role="status">
+              Large trip: showing a simplified map. Zoom in for detail; exports retain original
+              geometry.
+            </p>
+          )}
+          {tilesOnly && (
+            <p role="status">
+              Too many routes for the overview. Zoom in to load route tiles; original routes remain
+              available in the export. Regional tiles may include matching routes outside the
+              selected overview cell.
+            </p>
+          )}
+          {worldOverview && (
+            <p className="map-filter-note">
+              World overview: visit clusters and simplified routes. Zoom in for detailed route
+              tiles, or select a trip for original geometry. Export includes all matching original
+              geometry, not just the region.
+              {overviewCell && (
+                <button onClick={() => setOverviewCell(undefined)}>Back to world overview</button>
+              )}
+            </p>
+          )}
+          <ArchiveTools />
           {filterMode && (
             <p className="map-filter-note">
               Transport filters show saved route geometries only. Visits without a route are not
@@ -1363,19 +1522,46 @@ export function App() {
             data={displayed}
             label="Interactive world map of saved visits and routes"
             colorBy={colorBy}
-            onSelect={setSelectedMapItem}
+            focusKey={[
+              tripId,
+              filterFrom,
+              filterTo,
+              filterMode,
+              filterConfidence,
+              overviewCell,
+            ].join(':')}
+            fitBoundsOverride={overviewBounds}
+            routeTiles={
+              fallbackMap
+                ? routeTileTemplate(scope.fallbackOverview, true, tripId)
+                : worldOverview &&
+                    (!overviewCell || tilesOnly) &&
+                    loadedMap?.key === mapKey &&
+                    scope.overview
+                  ? routeTileTemplate(scope.overview, true)
+                  : undefined
+            }
+            zoomOverviewClusters={fallbackMap || tilesOnly}
+            onSelect={selectExploreFeature}
           />
           {selectedMapItem && (
             <section className="map-selection" aria-label="Selected map feature">
               <div>
                 <span className="eyebrow">Selected {selectedMapItem.kind ?? 'feature'}</span>
-                <h2>{selectedMapItem.name ?? selectedMapItem.transportMode ?? 'Saved route'}</h2>
+                <h2>
+                  {selectedMapItem.kind === 'cluster'
+                    ? selectedMapItem.pointCount + ' visits in this cell'
+                    : (selectedMapItem.name ?? selectedMapItem.transportMode ?? 'Saved route')}
+                </h2>
                 <p>
                   Date: {selectedMapItem.localDate ?? 'Unknown'} · Certainty:{' '}
                   {selectedMapItem.locationConfidence ?? selectedMapItem.confidence ?? 'Unknown'}
                 </p>
               </div>
-              {selectedMapItem.tripId && (
+              {selectedMapItem.kind === 'cluster' && selectedMapItem.tripId && (
+                <button onClick={() => setTripId(selectedMapItem.tripId)}>Show this trip</button>
+              )}
+              {selectedMapItem.kind !== 'cluster' && selectedMapItem.tripId && (
                 <button onClick={() => openMapFeature(selectedMapItem)}>
                   Open selected item in editor
                 </button>
@@ -1387,7 +1573,16 @@ export function App() {
           )}
           <div className="info-strip">
             <span>
-              {displayed.features.filter((feature) => feature.properties.kind === 'visit').length}{' '}
+              {displayed.features.reduce(
+                (count, feature) =>
+                  count +
+                  (feature.properties.kind === 'visit'
+                    ? 1
+                    : feature.properties.kind === 'cluster'
+                      ? Number(feature.properties.pointCount)
+                      : 0),
+                0,
+              )}{' '}
               mapped visits
             </span>
             <span>
@@ -1812,9 +2007,7 @@ export function App() {
                       {visitVisibility !== 'archived' && (
                         <div className="visit-list">
                           {timeline?.crossDayLegs
-                            .filter((leg) =>
-                              timeline?.visits.some((visit) => visit.id === leg.toVisitId),
-                            )
+                            .filter((leg) => timelineVisitIds.has(leg.toVisitId))
                             .map((leg) => (
                               <button
                                 key={leg.id}
@@ -1823,6 +2016,7 @@ export function App() {
                                 onClick={() => {
                                   setSelectedLegId(leg.id);
                                   setSelectedVisitId(null);
+                                  setMobilePanel('map');
                                 }}
                               >
                                 <span className="leg-main">
@@ -1835,9 +2029,7 @@ export function App() {
                               </button>
                             ))}
                           {timeline?.visits.map((visit, index) => {
-                            const incoming = timeline.legs.find(
-                              (leg) => leg.toVisitId === visit.id,
-                            );
+                            const incoming = incomingLegs.get(visit.id);
                             return (
                               <div key={visit.id}>
                                 {index > 0 && (
@@ -1848,6 +2040,7 @@ export function App() {
                                     onClick={() => {
                                       setSelectedLegId(incoming?.id ?? null);
                                       setSelectedVisitId(null);
+                                      setMobilePanel('map');
                                     }}
                                   >
                                     <span className="leg-main">
@@ -1872,6 +2065,7 @@ export function App() {
                                     onClick={() => {
                                       setSelectedVisitId(visit.id);
                                       setSelectedLegId(null);
+                                      setMobilePanel('map');
                                     }}
                                   >
                                     <span className="visit-number">{index + 1}</span>
@@ -1907,9 +2101,7 @@ export function App() {
                             );
                           })}
                           {timeline?.crossDayLegs
-                            .filter((leg) =>
-                              timeline?.visits.some((visit) => visit.id === leg.fromVisitId),
-                            )
+                            .filter((leg) => timelineVisitIds.has(leg.fromVisitId))
                             .map((leg) => (
                               <button
                                 key={leg.id}
@@ -1918,6 +2110,7 @@ export function App() {
                                 onClick={() => {
                                   setSelectedLegId(leg.id);
                                   setSelectedVisitId(null);
+                                  setMobilePanel('map');
                                 }}
                               >
                                 <span className="leg-main">
@@ -1963,6 +2156,7 @@ export function App() {
                         />
                         <select
                           aria-label="Existing place"
+                          aria-busy={placesLoading}
                           disabled={dayReadOnly}
                           value={placeId}
                           onChange={(e) => setPlaceId(e.target.value)}
@@ -1980,6 +2174,7 @@ export function App() {
                         >
                           + Add visit
                         </button>
+                        {placesLoading && <small role="status">Searching saved Places…</small>}
                         {placeQuery.trim() && !placeId && (
                           <>
                             <button
@@ -2072,12 +2267,24 @@ export function App() {
                   )}
                 </aside>
                 <section className={`editor-map mobile-${mobilePanel}`}>
+                  {mapLoading && <p role="status">Loading map data…</p>}
+                  {fallbackMap && (
+                    <p role="status">
+                      Large trip: showing a simplified map. Zoom in for detail; the timeline is
+                      unchanged.
+                    </p>
+                  )}
+                  {tilesOnly && (
+                    <p role="status">Too many routes for the overview. Zoom in for route tiles.</p>
+                  )}
                   <MapCanvas
                     data={editorFeatures}
                     label="Map of selected trip and its saved geometry"
                     onSelect={selectEditorMapFeature}
                     fitData={focusFeatures}
                     focusKey={mapFocusKey}
+                    routeTiles={fallbackMap ? routeTileTemplate({}, true, tripId) : undefined}
+                    zoomOverviewClusters={fallbackMap}
                   />
                   {selectedLeg && (
                     <div className="details-panel leg-details">
@@ -2376,6 +2583,7 @@ export function App() {
                         />
                         <select
                           aria-label="Place for selected visit"
+                          aria-busy={visitPlacesLoading}
                           value={visitPlaceId}
                           onChange={(event) => setVisitPlaceId(event.target.value)}
                           disabled={pending || dayReadOnly}
@@ -2404,6 +2612,7 @@ export function App() {
                         >
                           Save Place correction
                         </button>
+                        {visitPlacesLoading && <small role="status">Searching saved Places…</small>}
                         <p>This updates the Visit, not the reusable Place or its saved history.</p>
                       </details>
                       <button

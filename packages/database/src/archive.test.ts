@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveTables, digest, validateArchive } from './archive.js';
+import { archiveTables, digest, inspectArchive, validateArchive } from './archive.js';
 import type { PortableArchive } from './archive.js';
 
 function archive(): PortableArchive {
@@ -35,6 +35,16 @@ describe('Portable archive validation', () => {
     ).toThrow('manifest');
   });
 
+  it('rejects unknown envelope fields and summarizes only the manifest', () => {
+    const valid = archive();
+    expect(inspectArchive(valid)).toMatchObject({ format: 'travel-atlas', totalRows: 0 });
+    expect(inspectArchive(valid)).not.toHaveProperty('tables.trips');
+    expect(() => validateArchive({ ...valid, credentials: 'synthetic' })).toThrow('envelope');
+    expect(() =>
+      validateArchive({ ...valid, manifest: { ...valid.manifest, extra: true } }),
+    ).toThrow('manifest');
+  });
+
   it('rejects tampered table data and invalid row counts', () => {
     const bad = archive();
     bad.tables.trips = '[{}]';
@@ -52,6 +62,18 @@ describe('Portable archive validation', () => {
     expect(() => validateArchive(bad)).toThrow('Cyclic');
     replace(bad, 'trips', [{ id: 'a', parent_trip_id: 'missing' }]);
     expect(() => validateArchive(bad)).toThrow('Missing parent');
+  });
+
+  it('rejects malformed EWKB and duplicate Trip identities before SQL', () => {
+    const bad = archive();
+    replace(bad, 'places', [{ location: 'not-hex' }]);
+    expect(() => validateArchive(bad)).toThrow('EWKB');
+    replace(bad, 'places', [{ location: null }]);
+    replace(bad, 'trips', [
+      { id: 'same', parent_trip_id: null },
+      { id: 'same', parent_trip_id: null },
+    ]);
+    expect(() => validateArchive(bad)).toThrow('duplicate Trip');
   });
 
   it('does not claim to preserve media files that cannot be included', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyFeatures, visibleFeatures } from './map-data';
+import { descendantTripIds, emptyFeatures, visibleFeatures } from './map-data';
 import type { FeatureCollection } from './api';
 
 const data: FeatureCollection = {
@@ -89,5 +89,36 @@ describe('Explore map filtering', () => {
     expect(visibleFeatures(data, { confidence: 'confirmed' }).features).toHaveLength(1);
     expect(visibleFeatures(data, { confidence: 'estimated' }).features).toHaveLength(1);
     expect(visibleFeatures(data, { confidence: 'unknown' }).features).toHaveLength(1);
+  });
+});
+
+describe('large and irregular trip hierarchies', () => {
+  it('walks a reversed chain without recursion or duplicate IDs', () => {
+    const trips = Array.from({ length: 10000 }, (_, index) => ({
+      id: String(index),
+      parentTripId: index === 0 ? null : String(index - 1),
+    })).reverse();
+    expect(descendantTripIds('0', trips)).toEqual(
+      Array.from({ length: 10000 }, (_, index) => String(index)),
+    );
+  });
+
+  it('terminates on cycles and excludes disconnected trips', () => {
+    const trips = [
+      { id: 'a', parentTripId: 'b' },
+      { id: 'b', parentTripId: 'a' },
+      { id: 'c', parentTripId: 'b' },
+      { id: 'other', parentTripId: null },
+    ];
+    expect(descendantTripIds('a', trips)).toEqual(['a', 'b', 'c']);
+    expect(descendantTripIds('missing', trips)).toEqual(['missing']);
+  });
+
+  it('preserves explicit empty selection and feature references', () => {
+    expect(visibleFeatures(data, { tripId: 'a', tripIds: [] }).features).toEqual([]);
+    const selected = visibleFeatures(data, { tripIds: ['a', 'a'] }).features;
+    expect(selected).toHaveLength(2);
+    expect(selected[0]).toBe(data.features[0]);
+    expect(selected[1]).toBe(data.features[1]);
   });
 });

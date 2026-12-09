@@ -51,6 +51,10 @@ describe('GeoJSON inspection', () => {
     expect(result.every((item) => item.geometry === null)).toBe(true);
   });
 
+  it('rejects names that cannot be represented in PostgreSQL text', () => {
+    expect(inspectGeoJson(feature('Point', [0, 0], 'Invalid\0name'))[0].kind).toBe('invalid');
+  });
+
   it('rejects non-GeoJSON and legacy coordinate reference systems', () => {
     expect(() => inspectGeoJson({ type: 'Point', coordinates: [0, 0] })).toThrow('Feature');
     expect(() => inspectGeoJson({ ...feature('Point', [0, 0]), crs: {} })).toThrow('CRS');

@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createAtlasStore } from '../../packages/database/src/atlas-store';
 import { connectTrips, disconnectTrips } from '../../packages/database/src/cross-trip-connection';
-import { legs, trips } from '../../packages/database/src/schema';
+import { legs, routeProposals, tripDays, trips, visits } from '../../packages/database/src/schema';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL to a disposable integration-test database.');
@@ -18,6 +18,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (tripIds.length) {
+    await db.delete(routeProposals).where(inArray(routeProposals.tripId, tripIds));
     await db.delete(legs).where(inArray(legs.tripId, tripIds));
     for (const id of tripIds.reverse()) await db.delete(trips).where(eq(trips.id, id));
   }
@@ -25,6 +26,68 @@ afterAll(async () => {
   await client.end();
 });
 describe('Cross-trip boundary connections', () => {
+  it('scopes timeline reads to the requested day while preserving inbound and outbound edges', async () => {
+    const [parent] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic scoped parent' })
+      .returning();
+    const [child] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic scoped child', parentTripId: parent.id })
+      .returning();
+    tripIds.push(parent.id, child.id);
+    const days = await db
+      .insert(tripDays)
+      .values(Array.from({ length: 32 }, (_, position) => ({ tripId: child.id, position })))
+      .returning();
+    const ordered = await db
+      .insert(visits)
+      .values(
+        days.flatMap((day) =>
+          [0, 1, 2].map((position) => ({ tripId: child.id, tripDayId: day.id, position })),
+        ),
+      )
+      .returning();
+    await db.insert(legs).values(
+      days.flatMap((_, index) =>
+        [0, 1].map((offset) => ({
+          tripId: child.id,
+          fromVisitId: ordered[index * 3 + offset].id,
+          toVisitId: ordered[index * 3 + offset + 1].id,
+        })),
+      ),
+    );
+    const [externalDay] = await db
+      .insert(tripDays)
+      .values({ tripId: parent.id, position: 0 })
+      .returning();
+    const [external] = await db
+      .insert(visits)
+      .values({ tripId: parent.id, tripDayId: externalDay.id, position: 0 })
+      .returning();
+    const [inbound, outbound] = await db
+      .insert(legs)
+      .values([
+        { tripId: parent.id, fromVisitId: external.id, toVisitId: ordered[0].id },
+        { tripId: child.id, fromVisitId: ordered[2].id, toVisitId: ordered[3].id },
+      ])
+      .returning();
+    const first = (await store.getTimeline(child.id, days[0].id)) as {
+      visits: { id: string }[];
+      legs: { id: string }[];
+      crossDayLegs: { id: string }[];
+    };
+    expect(first.visits.map((visit) => visit.id)).toEqual(ordered.slice(0, 3).map((v) => v.id));
+    expect(first.legs).toHaveLength(2);
+    expect(first.crossDayLegs.map((leg) => leg.id).sort()).toEqual(
+      [inbound.id, outbound.id].sort(),
+    );
+    const unrelated = (await store.getTimeline(child.id, days[31].id)) as typeof first;
+    expect(unrelated.legs).toHaveLength(2);
+    expect(unrelated.crossDayLegs).toHaveLength(0);
+    expect(await store.getTimeline(parent.id, days[0].id)).toBeNull();
+  });
+
   it('records, reconnects and archives an explicit Leg within one trip family', async () => {
     const [parent] = await db.insert(trips).values({ title: 'Synthetic Japan trip' }).returning();
     const [child] = await db
@@ -101,8 +164,30 @@ describe('Cross-trip boundary connections', () => {
     const before = await db.select().from(legs).where(eq(legs.tripId, child.id));
     expect(before).toHaveLength(1);
     expect(before[0].isCurrent).toBe(true);
+    const [proposal] = await db
+      .insert(routeProposals)
+      .values({
+        tripId: child.id,
+        legId: before[0].id,
+        fromVisitId: before[0].fromVisitId,
+        toVisitId: before[0].toVisitId,
+      })
+      .returning();
     const archived = await store.editTrip(parent.id, 1, { isArchived: true });
     expect(archived.status).toBe('updated');
+    expect(await store.createDay(child.id, null)).toBeNull();
+    expect(await store.createTrip('Synthetic forbidden grandchild', child.id)).toBeNull();
+    await expect(store.addVisit(child.id, day.id, null)).rejects.toThrow('Trip is archived');
+    expect((await store.editDay(child.id, day.id, 1, '2026-11-04')).status).toBe('archived');
+    expect((await store.archiveDay(child.id, day.id, 1, true)).status).toBe('archived');
+    expect(
+      (await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status,
+    ).toBe('not_found');
+    const [invalidated] = await db
+      .select()
+      .from(routeProposals)
+      .where(eq(routeProposals.id, proposal.id));
+    expect(invalidated.status).toBe('invalidated');
     const hidden = await db.select().from(legs).where(eq(legs.id, before[0].id));
     expect(hidden[0].isCurrent).toBe(true);
     const restored = await store.editTrip(parent.id, 2, { isArchived: false });
@@ -110,5 +195,8 @@ describe('Cross-trip boundary connections', () => {
     const after = await db.select().from(legs).where(eq(legs.id, before[0].id));
     expect(after[0].isCurrent).toBe(true);
     expect(after[0].id).toBe(before[0].id);
+    expect(
+      (await store.updateLeg(before[0].id, before[0].revision, { transportMode: 'train' })).status,
+    ).toBe('updated');
   });
 });

@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { lockTripHierarchy, tripActivity } from './trip-activity-guard.js';
+import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { legs, routeProposals, tripDays, trips, visits } from './schema.js';
 
@@ -23,6 +24,7 @@ export async function connectAdjacentDays(
   input: { tripId: string; fromDayId: string; toDayId: string },
 ): Promise<DayConnectionResult> {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     if (input.fromDayId === input.toDayId) {
       return { status: 'invalid', reason: 'Select two different days' };
     }
@@ -32,7 +34,7 @@ export async function connectAdjacentDays(
       .where(eq(trips.id, input.tripId))
       .for('share');
     if (!trip) return { status: 'not_found' };
-    if (trip.isArchived) {
+    if (trip.isArchived || (await tripActivity(tx, input.tripId)) === 'archived') {
       return { status: 'invalid', reason: 'Restore the Trip before connecting days' };
     }
     const days = await tx
@@ -45,10 +47,11 @@ export async function connectAdjacentDays(
           inArray(tripDays.id, [input.fromDayId, input.toDayId]),
         ),
       )
-      .orderBy(asc(tripDays.position))
+      .orderBy(asc(tripDays.id))
       .for('update');
     if (days.length !== 2) return { status: 'not_found' };
-    const [fromDay, toDay] = days;
+    const fromDay = days.find((day) => day.id === input.fromDayId)!;
+    const toDay = days.find((day) => day.id === input.toDayId)!;
     if (
       fromDay.id !== input.fromDayId ||
       toDay.id !== input.toDayId ||
@@ -75,7 +78,9 @@ export async function connectAdjacentDays(
     const existing = await tx
       .select()
       .from(legs)
-      .where(and(eq(legs.tripId, input.tripId), eq(legs.isCurrent, true)));
+      .where(
+        and(eq(legs.isCurrent, true), or(eq(legs.fromVisitId, from.id), eq(legs.toVisitId, to.id))),
+      );
     const identical = existing.find(
       (leg) => leg.fromVisitId === from.id && leg.toVisitId === to.id,
     );
@@ -137,6 +142,7 @@ export async function disconnectAdjacentDays(
   },
 ): Promise<DayDisconnectionResult> {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     if (input.fromDayId === input.toDayId) {
       return { status: 'invalid', reason: 'Select two different days' };
     }
@@ -146,7 +152,7 @@ export async function disconnectAdjacentDays(
       .where(eq(trips.id, input.tripId))
       .for('share');
     if (!trip) return { status: 'not_found' };
-    if (trip.isArchived) {
+    if (trip.isArchived || (await tripActivity(tx, input.tripId)) === 'archived') {
       return { status: 'invalid', reason: 'Restore the Trip before disconnecting days' };
     }
     const days = await tx
@@ -159,10 +165,11 @@ export async function disconnectAdjacentDays(
           inArray(tripDays.id, [input.fromDayId, input.toDayId]),
         ),
       )
-      .orderBy(asc(tripDays.position))
+      .orderBy(asc(tripDays.id))
       .for('update');
     if (days.length !== 2) return { status: 'not_found' };
-    const [fromDay, toDay] = days;
+    const fromDay = days.find((day) => day.id === input.fromDayId)!;
+    const toDay = days.find((day) => day.id === input.toDayId)!;
     if (
       fromDay.id !== input.fromDayId ||
       toDay.id !== input.toDayId ||

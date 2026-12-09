@@ -1,3 +1,4 @@
+import { lockTripHierarchy, tripActivity } from './trip-activity-guard.js';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { dayRestoreLegs, legs, routeProposals, tripDays, trips, visits } from './schema.js';
@@ -24,13 +25,16 @@ export async function setDayArchivedWithRevision(
   input: { tripId: string; dayId: string; revision: number; isArchived: boolean },
 ): Promise<DayArchiveResult> {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const [trip] = await tx
       .select({ isArchived: trips.isArchived })
       .from(trips)
       .where(eq(trips.id, input.tripId))
       .for('share');
     if (!trip) return { status: 'not_found' };
-    if (trip.isArchived) return { status: 'archived' };
+    if (trip.isArchived || (await tripActivity(tx, input.tripId)) === 'archived') {
+      return { status: 'archived' };
+    }
 
     const [current] = await tx
       .select()

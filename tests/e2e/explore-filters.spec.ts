@@ -6,6 +6,7 @@ test('Explore filters survive reload and browser navigation', async ({ page }) =
   await page.locator('#explore-to').fill('2026-09-15');
   await page.locator('#explore-transport').selectOption('train');
   await page.locator('#explore-certainty').selectOption('estimated');
+  await page.locator('#explore-colors').selectOption('transport');
 
   await expect(page).toHaveURL(/from=2026-09-12/);
   await expect(page).toHaveURL(/to=2026-09-15/);
@@ -17,6 +18,7 @@ test('Explore filters survive reload and browser navigation', async ({ page }) =
   await expect(page.locator('#explore-to')).toHaveValue('2026-09-15');
   await expect(page.locator('#explore-transport')).toHaveValue('train');
   await expect(page.locator('#explore-certainty')).toHaveValue('estimated');
+  await expect(page.locator('#explore-colors')).toHaveValue('transport');
 
   await page
     .getByRole('navigation', { name: 'Main navigation' })
@@ -28,5 +30,6 @@ test('Explore filters survive reload and browser navigation', async ({ page }) =
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.locator('#explore-from')).toHaveValue('');
   await expect(page.locator('#explore-certainty')).toHaveValue('all');
+  await expect(page.locator('#explore-colors')).toHaveValue('transport');
   await expect(page).not.toHaveURL(/from=2026-09-12/);
 });

@@ -133,6 +133,9 @@ export const visits = pgTable(
       columns: [table.tripId, table.tripDayId],
       foreignColumns: [tripDays.tripId, tripDays.id],
     }).onDelete('cascade'),
+    index('visits_active_place_idx')
+      .on(table.placeId)
+      .where(sql`${table.isArchived} = false AND ${table.placeId} IS NOT NULL`),
     uniqueIndex('visits_active_day_position_unique')
       .on(table.tripDayId, table.position)
       .where(sql`${table.isArchived} = false`),
@@ -336,6 +339,14 @@ export const routeVersions = pgTable(
     index('route_versions_geometry_gist_idx').using('gist', table.geometry),
   ],
 );
+
+/** Rebuildable world-map geometry; never part of a portable archive. */
+export const routeDisplayOverview = pgTable('route_display_overview', {
+  routeVersionId: uuid('route_version_id')
+    .primaryKey()
+    .references(() => routeVersions.id, { onDelete: 'cascade' }),
+  geometry: linearGeometry('geometry').notNull(),
+});
 
 export const routeWaypoints = pgTable(
   'route_waypoints',

@@ -1,0 +1,42 @@
+name: API startup profile
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/benchmarks/startup-profile.mjs'
+      - '.github/workflows/startup-profile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @travel-atlas/database build
+      - run: pnpm --filter @travel-atlas/api build
+      - name: Profile independent health-only and full API processes
+        run: |
+          set -euo pipefail
+          ATLAS_PROFILE_LABEL=diagnostic node --expose-gc tests/benchmarks/startup-profile.mjs health --gc | tee startup-health.jsonl
+          ATLAS_PROFILE_LABEL=diagnostic node --expose-gc tests/benchmarks/startup-profile.mjs full --gc | tee startup-full.jsonl
+          ATLAS_PROFILE_LABEL=default node tests/benchmarks/startup-profile.mjs full | tee startup-default.jsonl
+          ATLAS_PROFILE_LABEL=heap256 node --max-old-space-size=256 tests/benchmarks/startup-profile.mjs full | tee startup-heap256.jsonl
+          ATLAS_PROFILE_LABEL=heap256-semi4 node --max-old-space-size=256 --max-semi-space-size=4 tests/benchmarks/startup-profile.mjs full | tee startup-heap256-semi4.jsonl
+          ATLAS_PROFILE_LABEL=heap128-semi4 node --max-old-space-size=128 --max-semi-space-size=4 tests/benchmarks/startup-profile.mjs full | tee startup-heap128-semi4.jsonl
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: startup-profile
+          path: startup-*.jsonl
+          retention-days: 7

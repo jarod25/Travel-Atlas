@@ -1035,3 +1035,19 @@ select:disabled {
 .geojson-preview .map-shell {
   min-height: 0;
 }
+
+.geojson-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.geojson-feature-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: min(32vh, 20rem);
+  overflow-y: auto;
+  min-width: 0;
+  overscroll-behavior: contain;
+}

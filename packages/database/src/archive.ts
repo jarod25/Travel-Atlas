@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { archiveExceedsSize } from './archive-size.js';
 
 // Static allowlist: no settings, connection strings, migration ledger or PostGIS system tables.
 export const archiveTables = [
@@ -52,6 +53,12 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function exactKeys(value: Record<string, unknown>, names: string[]) {
+  return (
+    Object.keys(value).length === names.length && names.every((key) => Object.hasOwn(value, key))
+  );
+}
+
 function qualified(table: ArchiveTable | 'app_settings') {
   return sql`public.${sql.identifier(table)}`;
 }
@@ -97,11 +104,17 @@ function validateHierarchy(rows: Record<string, unknown>[]) {
 }
 
 export function validateArchive(value: unknown): PortableArchive {
-  if (!record(value) || !record(value.manifest) || !record(value.tables)) {
+  if (
+    !record(value) ||
+    !exactKeys(value, ['manifest', 'tables']) ||
+    !record(value.manifest) ||
+    !record(value.tables)
+  ) {
     throw new ArchiveError('Invalid archive envelope');
   }
   const manifest = value.manifest;
   if (
+    !exactKeys(manifest, ['format', 'version', 'createdAt', 'media', 'tables']) ||
     manifest.format !== 'travel-atlas' ||
     manifest.version !== 1 ||
     manifest.media !== 'no-files' ||
@@ -113,19 +126,29 @@ export function validateArchive(value: unknown): PortableArchive {
   ) {
     throw new ArchiveError('Unsupported or incomplete archive manifest');
   }
-  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > archiveLimit) {
-    throw new ArchiveError('Archive exceeds the 64 MiB limit');
-  }
   for (const [index, table] of archiveTables.entries()) {
     const entry: unknown = manifest.tables[index];
     const data = value.tables[table];
     if (
       !record(entry) ||
+      !exactKeys(entry, ['name', 'rows', 'sha256']) ||
       entry.name !== table ||
       typeof data !== 'string' ||
       !Number.isSafeInteger(entry.rows) ||
-      entry.sha256 !== digest(data)
+      typeof entry.sha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(entry.sha256)
     ) {
+      throw new ArchiveError('Invalid manifest or checksum for ' + table);
+    }
+  }
+  const archive = value as PortableArchive;
+  if (archiveExceedsSize(archive.manifest, archive.tables, archiveLimit)) {
+    throw new ArchiveError('Archive exceeds the 64 MiB limit');
+  }
+  for (const [index, table] of archiveTables.entries()) {
+    const entry = archive.manifest.tables[index];
+    const data = archive.tables[table];
+    if (entry.sha256 !== digest(data)) {
       throw new ArchiveError('Invalid manifest or checksum for ' + table);
     }
     const rows = parseRows(data);
@@ -149,7 +172,16 @@ export function validateArchive(value: unknown): PortableArchive {
       }
     }
   }
-  return value as PortableArchive;
+  return archive;
+}
+
+/** This checks the envelope and checksums, not relational restore compatibility. */
+export function inspectArchive(value: unknown) {
+  const archive = validateArchive(value);
+  return {
+    ...archive.manifest,
+    totalRows: archive.manifest.tables.reduce((sum, table) => sum + table.rows, 0),
+  };
 }
 
 async function configureTransaction(db: PostgresJsDatabase) {
@@ -160,29 +192,93 @@ async function configureTransaction(db: PostgresJsDatabase) {
   await db.execute(sql`SET LOCAL lock_timeout = '5s'`);
 }
 
-async function snapshot(db: PostgresJsDatabase, table: ArchiveTable) {
+async function minimumGeometryBytes(db: PostgresJsDatabase, table: ArchiveTable) {
+  const column = geometryColumns[table];
+  if (!column) return 0;
+  const [minimum] = await db.execute(sql`
+    SELECT COALESCE(SUM(ST_NPoints(t.${sql.identifier(column)})::bigint), 0) * 32 AS bytes
+    FROM ${qualified(table)} t
+  `);
+  return Number(minimum.bytes);
+}
+
+export async function snapshotArchiveTable(
+  db: PostgresJsDatabase,
+  table: ArchiveTable,
+  maxBytes = archiveLimit,
+  geometryMinimum?: number,
+) {
   // Use PostgreSQL's own JSON text to preserve timestamp precision and arbitrary
   // JSONB numbers. Explicit little-endian EWKB preserves exact geometry and SRID.
   const column = geometryColumns[table];
+  if (maxBytes < 2) throw new ArchiveError('Archive exceeds the 64 MiB limit');
+  if (column) {
+    // Two double coordinates require at least 16 EWKB bytes, encoded as 32 hex
+    // characters. Reject giant geometries before allocating their hex/JSON forms.
+    const minimum = geometryMinimum ?? (await minimumGeometryBytes(db, table));
+    if (minimum > maxBytes) {
+      throw new ArchiveError('Archive exceeds the 64 MiB limit');
+    }
+  }
   const row = column
     ? sql`to_jsonb(t) || jsonb_build_object(
         ${column}::text, encode(ST_AsEWKB(t.${sql.identifier(column)}, 'NDR'), 'hex')
       )`
     : sql`to_jsonb(t)`;
   const order = table === 'day_restore_legs' ? sql`t.day_id, t.leg_id` : sql`t.id`;
-  const [result] = await db.execute(sql`
+  // JSONB's array text consists of the individual canonical row texts joined
+  // with comma-space, enclosed in brackets. Count bytes before jsonb_agg can
+  // allocate an arbitrarily large aggregate. Both reads share the caller's
+  // repeatable-read snapshot or the locked restore transaction.
+  const [budget] = await db.execute(sql`
     SELECT count(*)::int AS rows,
-      COALESCE(jsonb_agg(${row} ORDER BY ${order}), '[]'::jsonb)::text AS data
+      COALESCE(SUM(octet_length((${row})::text)::bigint), 0)
+        + 2 + 2 * GREATEST(count(*) - 1, 0) AS bytes
+    FROM ${qualified(table)} t
+  `);
+  if (Number(budget.bytes) > maxBytes) {
+    throw new ArchiveError('Archive exceeds the 64 MiB limit');
+  }
+  // The preflight already proved the exact array-text byte budget. Aggregate
+  // canonical row text directly, without rebuilding a second JSONB tree.
+  const [result] = await db.execute(sql`
+    SELECT '[' || COALESCE(string_agg((${row})::text, ', ' ORDER BY ${order}), '') || ']' AS data
     FROM ${qualified(table)} t
   `);
   if (typeof result.data !== 'string') throw new ArchiveError('Could not read ' + table);
-  return { rows: Number(result.rows), data: result.data };
+  const bytes = Buffer.byteLength(result.data, 'utf8');
+  if (bytes > maxBytes || bytes !== Number(budget.bytes)) {
+    throw new ArchiveError('Archive size changed while reading ' + table);
+  }
+  return { rows: Number(budget.rows), data: result.data };
 }
 
 export async function exportArchive(db: PostgresJsDatabase): Promise<PortableArchive> {
   return db.transaction(
     async (tx) => {
       await configureTransaction(tx);
+      // Fail before serializing any other table if the archive cannot include media.
+      const [media] = await tx.execute(sql`
+        SELECT EXISTS(SELECT 1 FROM public.media_assets) AS present
+      `);
+      if (media.present)
+        throw new ArchiveError('Export refused: media files cannot yet be included');
+      // Geometry alone can prove the archive cannot fit. Check the largest
+      // likely contributors before materializing any table JSON. Reuse these
+      // lower bounds within this same repeatable-read snapshot.
+      const geometryMinimums = new Map<ArchiveTable, number>();
+      let minimumTotal = 0;
+      for (const table of [
+        'route_versions',
+        'route_proposals',
+        'places',
+        'route_waypoints',
+      ] as const) {
+        const minimum = await minimumGeometryBytes(tx, table);
+        geometryMinimums.set(table, minimum);
+        minimumTotal += minimum;
+        if (minimumTotal > archiveLimit) throw new ArchiveError('Archive exceeds the 64 MiB limit');
+      }
       const manifest: PortableArchive['manifest'] = {
         format: 'travel-atlas',
         version: 1,
@@ -193,10 +289,12 @@ export async function exportArchive(db: PostgresJsDatabase): Promise<PortableArc
       const tables = {} as PortableArchive['tables'];
       let bytes = 0;
       for (const table of archiveTables) {
-        const { rows, data } = await snapshot(tx, table);
-        if (table === 'media_assets' && rows) {
-          throw new ArchiveError('Export refused: media files cannot yet be included');
-        }
+        const { rows, data } = await snapshotArchiveTable(
+          tx,
+          table,
+          archiveLimit - bytes,
+          geometryMinimums.get(table),
+        );
         bytes += Buffer.byteLength(data, 'utf8');
         if (bytes > archiveLimit) throw new ArchiveError('Archive exceeds the 64 MiB limit');
         tables[table] = data;
@@ -262,7 +360,7 @@ export async function restoreArchive(db: PostgresJsDatabase, input: unknown): Pr
     // Compare every restored table before commit, including all timestamps,
     // IDs, certainty, source links, and geometry bytes. Never silently normalize.
     for (const table of archiveTables) {
-      const restored = await snapshot(tx, table);
+      const restored = await snapshotArchiveTable(tx, table);
       if (restored.data !== archive.tables[table]) {
         throw new ArchiveError('Round-trip mismatch for ' + table);
       }

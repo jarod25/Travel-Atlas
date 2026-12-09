@@ -1,6 +1,8 @@
-import { and, eq } from 'drizzle-orm';
+import { lockTripHierarchy, tripActivity } from './trip-activity-guard.js';
+import { and, eq, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { legs, routeProposals, trips } from './schema.js';
+import { legs, routeProposals } from './schema.js';
+import { lockEndpoints } from './route-provider-repository.js';
 
 export type LegChanges = Partial<
   Pick<
@@ -39,17 +41,21 @@ export async function updateLegWithRevision(
   changes: LegChanges,
 ): Promise<LegUpdateResult> {
   return db.transaction(async (tx) => {
-    const [target] = await tx.select({ tripId: legs.tripId }).from(legs).where(eq(legs.id, id));
-    if (!target) return { status: 'not_found' };
-    const [trip] = await tx
-      .select({ isArchived: trips.isArchived })
-      .from(trips)
-      .where(eq(trips.id, target.tripId))
-      .for('share');
-    if (!trip || trip.isArchived) return { status: 'not_found' };
-
-    const [current] = await tx.select().from(legs).where(eq(legs.id, id)).for('update');
+    await lockTripHierarchy(tx);
+    await lockEndpoints(tx, id);
+    const [current] = await tx.select().from(legs).where(eq(legs.id, id));
     if (!current || !current.isCurrent) return { status: 'not_found' };
+    const endpoints = await tx.execute(sql`
+      SELECT v.trip_id, v.is_archived OR d.is_archived AS archived
+      FROM visits v JOIN trip_days d ON d.id = v.trip_day_id
+      WHERE v.id IN (${current.fromVisitId}, ${current.toVisitId})
+    `);
+    if (endpoints.length !== 2 || endpoints.some((endpoint) => endpoint.archived)) {
+      return { status: 'not_found' };
+    }
+    for (const tripId of new Set(endpoints.map((endpoint) => String(endpoint.trip_id)))) {
+      if ((await tripActivity(tx, tripId)) !== 'active') return { status: 'not_found' };
+    }
     if (current.revision !== expectedRevision) {
       return { status: 'conflict', currentRevision: current.revision };
     }

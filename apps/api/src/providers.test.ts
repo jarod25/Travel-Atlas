@@ -149,4 +149,54 @@ describe('Geographic provider adapters', () => {
       },
     ]);
   });
+
+  it('cancels an oversized geocoding stream before attempting JSON parsing', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(65536));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const providers = createProviders(config, async () => new Response(stream));
+    await expect(providers.search('station')).rejects.toMatchObject({
+      status: 502,
+      message: 'Geographic provider response is too large',
+    });
+    expect(cancelled).toBe(true);
+  });
+
+  it('preserves UTF-8 names split across response chunks', async () => {
+    const document = {
+      features: [
+        {
+          geometry: { type: 'Point', coordinates: [7, 47] },
+          properties: { name: '京都' },
+        },
+      ],
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(document));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    const providers = createProviders(config, async () => new Response(stream));
+    expect((await providers.search('station'))[0].name).toBe('京都');
+  });
+
+  it('cancels unused response bodies on upstream HTTP refusal', async () => {
+    let cancelled = false;
+    const stream = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const providers = createProviders(config, async () => new Response(stream, { status: 503 }));
+    await expect(providers.route(input)).rejects.toThrow('Geographic provider HTTP 503');
+    expect(cancelled).toBe(true);
+  });
 });

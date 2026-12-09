@@ -1,0 +1,121 @@
+name: Dense route stress
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/benchmarks/route-density.mjs'
+      - 'packages/database/drizzle/0023_route_display_overview.sql'
+      - '.github/workflows/route-density.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  density:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgis:
+        image: postgis/postgis:18-3.6
+        env:
+          POSTGRES_USER: atlas_bench
+          POSTGRES_PASSWORD: synthetic_benchmark_only
+          POSTGRES_DB: atlas_benchmark
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U atlas_bench -d atlas_benchmark"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://atlas_bench:synthetic_benchmark_only@127.0.0.1:55432/atlas_benchmark
+      ATLAS_BENCH_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @travel-atlas/database build
+      - run: pnpm --filter @travel-atlas/api build
+      - run: pnpm db:migrate
+      - name: Run dense route workload and sample PostGIS container
+        env:
+          CONTAINER_ID: ${{ job.services.postgis.id }}
+        run: |
+          set -euo pipefail
+          docker stats --format '{{json .}}' "$CONTAINER_ID" > postgis-stats.jsonl &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          node tests/benchmarks/route-density.mjs | tee route-density.jsonl
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: route-density
+          path: |
+            route-density.jsonl
+            postgis-stats.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
+  combined-constrained:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgis:
+        image: postgis/postgis:18-3.6
+        env:
+          POSTGRES_USER: atlas_bench
+          POSTGRES_PASSWORD: synthetic_benchmark_only
+          POSTGRES_DB: atlas_benchmark
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U atlas_bench -d atlas_benchmark"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://atlas_bench:synthetic_benchmark_only@127.0.0.1:55432/atlas_benchmark
+      ATLAS_BENCH_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @travel-atlas/database build
+      - run: pnpm --filter @travel-atlas/api build
+      - run: pnpm db:migrate
+      - name: Apply benchmark-only PostgreSQL container limits
+        env:
+          CONTAINER_ID: ${{ job.services.postgis.id }}
+        run: docker update --cpus 1 --memory 1g --memory-swap 1g "$CONTAINER_ID"
+      - name: Run combined workload with constrained Node heap
+        env:
+          CONTAINER_ID: ${{ job.services.postgis.id }}
+          NODE_OPTIONS: --max-old-space-size=256
+        run: |
+          set -euo pipefail
+          docker stats --format '{{json .}}' "$CONTAINER_ID" > postgis-stats.jsonl &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          node tests/benchmarks/route-density.mjs --combined --runtime-profiles | tee route-density.jsonl
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-constrained
+          path: |
+            route-density.jsonl
+            postgis-stats.jsonl
+          if-no-files-found: ignore
+          retention-days: 7

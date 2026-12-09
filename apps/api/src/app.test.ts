@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import type { AtlasStore } from '@travel-atlas/database';
+import { ExploreBudgetError } from '@travel-atlas/database';
 import { createProviders } from './providers.js';
 
 const tripId = '11111111-1111-4111-8111-111111111111';
@@ -9,6 +10,9 @@ const visitId = '33333333-3333-4333-8333-333333333333';
 
 function stub(): AtlasStore {
   return {
+    exportArchive: async () => {
+      throw new Error('Unexpected archive export');
+    },
     analyzeGeoJson: async () => {
       throw new Error('Unexpected import analysis');
     },
@@ -66,6 +70,10 @@ function stub(): AtlasStore {
     disconnectTrips: async () => ({ status: 'invalid', reason: 'Synthetic conflict' }),
     disconnectDays: async () => ({ status: 'invalid', reason: 'Synthetic conflict' }),
     getExplore: async () => ({ type: 'FeatureCollection', features: [] }),
+    getRouteTile: async () => ({ status: 'ok', data: Buffer.from([1, 2, 3]) }),
+    streamExploreExport: async function* () {
+      yield '{"type":"FeatureCollection","features":[]}';
+    },
     close: async () => undefined,
   };
 }
@@ -581,6 +589,261 @@ describe('GeoJSON import API', () => {
         payload: { document: {} },
       });
       expect(invalid.statusCode).toBe(422);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Native archive API', () => {
+  it('downloads private data without caching and exposes no active-database restore', async () => {
+    const store = stub();
+    const archive = {
+      manifest: {
+        format: 'travel-atlas' as const,
+        version: 1 as const,
+        media: 'no-files' as const,
+        createdAt: '2026-12-09T00:00:00.000Z',
+        tables: [],
+      },
+      tables: {} as Awaited<ReturnType<AtlasStore['exportArchive']>>['tables'],
+    };
+    store.exportArchive = async () => archive;
+    const app = buildApp(store);
+    try {
+      const response = await app.inject('/api/v1/archives/native');
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers['content-disposition']).toContain('attachment');
+      expect(response.json()).toEqual(archive);
+      expect(response.body).toBe(JSON.stringify(archive));
+      // inject may observe the completed response before the stream handler's
+      // finally block releases its admission slot. Preserve the real guard.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/api/v1/archives/verify',
+        payload: archive,
+      });
+      expect(invalid.statusCode).toBe(422);
+      expect(invalid.headers['cache-control']).toBe('no-store');
+      const restore = await app.inject({
+        method: 'POST',
+        url: '/api/v1/archives/restore',
+        payload: {},
+      });
+      expect(restore.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Explore scope API', () => {
+  it('forwards a valid trip scope and rejects an invalid scope', async () => {
+    const scopes: Array<string | undefined> = [];
+    const store = stub();
+    store.getExplore = async (scope) => {
+      scopes.push(scope);
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    try {
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+      expect((await app.inject('/api/v1/explore/geojson?tripId=' + tripId)).statusCode).toBe(200);
+      expect((await app.inject('/api/v1/explore/geojson?tripId=invalid')).statusCode).toBe(400);
+      expect(scopes).toEqual([undefined, tripId]);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Heavy read admission budget', () => {
+  it('rejects overlapping full reads without calling the database and keeps health available', async () => {
+    const store = stub();
+    let start!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    store.getExplore = async () => {
+      calls++;
+      if (calls === 1) {
+        start();
+        await blocked;
+      }
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    const first = app.inject('/api/v1/explore/geojson').then((response) => response);
+    try {
+      await started;
+      const second = await app.inject('/api/v1/explore/geojson');
+      expect(second.statusCode).toBe(503);
+      expect(second.headers['retry-after']).toBe('2');
+      expect(calls).toBe(1);
+      expect((await app.inject('/api/v1/archives/native')).statusCode).toBe(503);
+      const verify = await app.inject({
+        method: 'POST',
+        url: '/api/v1/archives/verify',
+        headers: { 'content-type': 'application/json' },
+        payload: '{invalid',
+      });
+      // Invalid JSON would normally return 400; admission precedes parsing.
+      expect(verify.statusCode).toBe(503);
+      expect(verify.headers['retry-after']).toBe('2');
+      for (const operation of ['inspect', 'analyze', 'confirm']) {
+        const refused = await app.inject({
+          method: 'POST',
+          url: '/api/v1/geojson/' + operation,
+          headers: { 'content-type': 'application/json' },
+          payload: '{invalid',
+        });
+        expect(refused.statusCode).toBe(503);
+      }
+      expect((await app.inject('/health')).statusCode).toBe(200);
+      release();
+      expect((await first).statusCode).toBe(200);
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+      expect(calls).toBe(2);
+    } finally {
+      release();
+      await first;
+      await app.close();
+    }
+  });
+
+  it('releases a slot when a handler fails', async () => {
+    const store = stub();
+    let calls = 0;
+    store.getExplore = async () => {
+      calls++;
+      if (calls === 1) throw new Error('Synthetic read failure');
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    try {
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(500);
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Display route tile API', () => {
+  it('validates tile indices and filters and serves binary data without public caching', async () => {
+    const store = stub();
+    const queries: unknown[] = [];
+    store.getRouteTile = async (query) => {
+      queries.push(query);
+      return { status: 'ok', data: Buffer.from([1, 2, 3]) };
+    };
+    const app = buildApp(store);
+    try {
+      const url = '/api/v1/explore/routes/tiles/6/32/31';
+      const response = await app.inject(url + '?confidence=estimated&tripId=' + tripId);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('application/vnd.mapbox-vector-tile');
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.rawPayload).toEqual(Buffer.from([1, 2, 3]));
+      expect(queries).toEqual([{ z: 6, x: 32, y: 31, tripId, confidence: 'estimated' }]);
+      expect((await app.inject('/api/v1/explore/routes/tiles/6/64/0')).statusCode).toBe(400);
+      expect((await app.inject('/api/v1/explore/routes/tiles/4/0/0')).statusCode).toBe(400);
+      expect((await app.inject(url + '?confidence=invalid')).statusCode).toBe(400);
+      expect(queries).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses oversized tiles instead of sending silently truncated geometry', async () => {
+    const store = stub();
+    store.getRouteTile = async () => ({ status: 'too_large' });
+    const app = buildApp(store);
+    try {
+      expect((await app.inject('/api/v1/explore/routes/tiles/6/32/31')).statusCode).toBe(413);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Exact streaming GeoJSON export API', () => {
+  it('streams one attachment, forwards filters and rejects invalid queries', async () => {
+    const store = stub();
+    const queries: unknown[] = [];
+    store.streamExploreExport = async function* (query) {
+      queries.push(query);
+      yield '{"type":"FeatureCollection","features":[';
+      yield ']}';
+    };
+    const app = buildApp(store);
+    try {
+      const url = '/api/v1/explore/export.geojson';
+      const result = await app.inject(url + '?tripId=' + tripId + '&confidence=estimated');
+      expect(result.statusCode).toBe(200);
+      expect(result.headers['content-type']).toContain('application/geo+json');
+      expect(result.headers['content-disposition']).toContain('attachment');
+      expect(result.headers['cache-control']).toBe('private, no-store');
+      expect(result.json()).toEqual({ type: 'FeatureCollection', features: [] });
+      expect(queries).toEqual([{ tripId, confidence: 'estimated' }]);
+      expect((await app.inject(url + '?tripId=invalid')).statusCode).toBe(400);
+      expect(queries).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Interactive map budget', () => {
+  it('responds with 413 and releases the read slot after refusal', async () => {
+    const store = stub();
+    store.getExplore = async (_tripId, overview) => {
+      if (!overview) throw new ExploreBudgetError();
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    try {
+      const refused = await app.inject('/api/v1/explore/geojson');
+      expect(refused.statusCode).toBe(413);
+      expect(refused.json().error).toContain('download the original GeoJSON');
+      const overview = await app.inject('/api/v1/explore/geojson?overview=true');
+      expect(overview.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Archive upload admission', () => {
+  it('releases capacity after parser errors and archive validation errors', async () => {
+    const app = buildApp(stub());
+    try {
+      const verify = (payload: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/archives/verify',
+          headers: { 'content-type': 'application/json' },
+          payload,
+        });
+      expect((await verify('{invalid')).statusCode).toBe(400);
+      expect((await verify('{}')).statusCode).toBe(422);
+      for (const operation of ['inspect', 'analyze', 'confirm']) {
+        const rejected = await app.inject({
+          method: 'POST',
+          url: '/api/v1/geojson/' + operation,
+          headers: { 'content-type': 'application/json' },
+          payload: '{invalid',
+        });
+        expect(rejected.statusCode).toBe(400);
+      }
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
     } finally {
       await app.close();
     }
