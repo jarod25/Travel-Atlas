@@ -19,6 +19,7 @@ import { emptyFeatures, visibleFeatures } from './map-data';
 import { describeLeg, describeLegTimes } from './leg-display';
 import { describeLegDuration } from './time-zones';
 import { resolveTripPeriod } from './trip-period';
+import { indexFirstBy, orderTrips } from './trip-tree';
 import { RouteReview } from './RouteReview';
 import { GeocodeSearch } from './GeocodeSearch';
 import { GeoJsonTools } from './GeoJsonTools';
@@ -564,33 +565,27 @@ export function App() {
       active = false;
     };
   }, [tripId, followingDay?.id, followingDay?.revision, followingDay?.isArchived]);
-  const activeTrips = trips.filter(isTripActive);
+  const activeTrips = useMemo(() => trips.filter(isTripActive), [trips]);
   const recentTrips = activeTrips.slice(0, 3);
   const lastEditorTrip = activeTrips.find((trip) => trip.id === lastEditorTripId);
   const visibleSubtrips = trips.filter(
     (trip) => trip.parentTripId === tripId && (showArchived || isTripActive(trip)),
   );
   const displayedTrips = showArchived ? trips : activeTrips;
-  const orderedTrips = useMemo(() => {
-    const ordered: Array<{ trip: Trip; depth: number }> = [];
-    const visited = new Set<string>();
-    const visit = (parentId: string | null, depth: number) => {
-      for (const trip of displayedTrips.filter((item) => item.parentTripId === parentId)) {
-        if (visited.has(trip.id)) continue;
-        visited.add(trip.id);
-        ordered.push({ trip, depth });
-        visit(trip.id, depth + 1);
-      }
-    };
-    visit(null, 0);
-    for (const trip of displayedTrips) if (!visited.has(trip.id)) visit(trip.parentTripId, 0);
-    return ordered;
-  }, [displayedTrips]);
+  const orderedTrips = useMemo(() => orderTrips(displayedTrips), [displayedTrips]);
+  const incomingLegs = useMemo(
+    () => indexFirstBy(timeline?.legs ?? [], (leg) => leg.toVisitId),
+    [timeline],
+  );
+  const timelineVisitIds = useMemo(
+    () => new Set(timeline?.visits.map((visit) => visit.id)),
+    [timeline],
+  );
   useEffect(() => {
     setEditedDayDate(selectedDay?.localDate ?? '');
   }, [selectedDay?.id, selectedDay?.revision]);
   const outgoingCrossDay = timeline?.crossDayLegs.find((leg) =>
-    timeline.visits.some((visit) => visit.id === leg.fromVisitId),
+    timelineVisitIds.has(leg.fromVisitId),
   );
   const selectedVisit = timeline?.visits.find((visit) => visit.id === selectedVisitId);
   const selectedLeg = [...(timeline?.legs ?? []), ...(timeline?.crossDayLegs ?? [])].find(
@@ -616,8 +611,8 @@ export function App() {
   }, [visitPlaceQuery]);
   const sameDayLeg = Boolean(
     selectedLeg &&
-    timeline?.visits.some((visit) => visit.id === selectedLeg.fromVisitId) &&
-    timeline?.visits.some((visit) => visit.id === selectedLeg.toVisitId),
+    timelineVisitIds.has(selectedLeg.fromVisitId) &&
+    timelineVisitIds.has(selectedLeg.toVisitId),
   );
   const suggestedLegDate = sameDayLeg ? (selectedDay?.localDate ?? '') : '';
   const datetimeInput = (value: string | null) =>
@@ -1843,9 +1838,7 @@ export function App() {
                       {visitVisibility !== 'archived' && (
                         <div className="visit-list">
                           {timeline?.crossDayLegs
-                            .filter((leg) =>
-                              timeline?.visits.some((visit) => visit.id === leg.toVisitId),
-                            )
+                            .filter((leg) => timelineVisitIds.has(leg.toVisitId))
                             .map((leg) => (
                               <button
                                 key={leg.id}
@@ -1867,9 +1860,7 @@ export function App() {
                               </button>
                             ))}
                           {timeline?.visits.map((visit, index) => {
-                            const incoming = timeline.legs.find(
-                              (leg) => leg.toVisitId === visit.id,
-                            );
+                            const incoming = incomingLegs.get(visit.id);
                             return (
                               <div key={visit.id}>
                                 {index > 0 && (
@@ -1941,9 +1932,7 @@ export function App() {
                             );
                           })}
                           {timeline?.crossDayLegs
-                            .filter((leg) =>
-                              timeline?.visits.some((visit) => visit.id === leg.fromVisitId),
-                            )
+                            .filter((leg) => timelineVisitIds.has(leg.fromVisitId))
                             .map((leg) => (
                               <button
                                 key={leg.id}
