@@ -22,8 +22,22 @@ const host = process.env.API_HOST ?? '127.0.0.1';
 app.addHook('onClose', async () => {
   await store.close();
 });
+// Docker and systemd send SIGTERM; close HTTP first and let the onClose hook
+// release the database pool. Repeated signals must not close the store twice.
+let stopping = false;
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  void app.close().catch(() => {
+    console.error('Travel Atlas API shutdown failed');
+    process.exitCode = 1;
+  });
+}
+
 try {
   await app.listen({ host, port });
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
 } catch (error) {
   app.log.error(error);
   process.exitCode = 1;

@@ -20,12 +20,17 @@ async function metrics(type, address) {
         return [key, Number(value)];
       }),
   );
+  const memory = process.memoryUsage();
   console.log(
     JSON.stringify({
       type,
       address,
       node: process.version,
-      rssMiB: process.memoryUsage().rss / 1048576,
+      rssMiB: memory.rss / 1048576,
+      heapUsedMiB: memory.heapUsed / 1048576,
+      heapTotalMiB: memory.heapTotal / 1048576,
+      externalMiB: memory.external / 1048576,
+      arrayBuffersMiB: memory.arrayBuffers / 1048576,
       peakRssMiB: process.resourceUsage().maxRSS / 1024,
       cgroupLimitMiB: Number(await readFile(cgroup + 'memory.max', 'utf8')) / 1048576,
       cgroupPeakMiB: Number(await readFile(cgroup + 'memory.peak', 'utf8')) / 1048576,
