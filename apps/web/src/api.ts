@@ -337,7 +337,11 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         headers: { 'If-Match': `"${revision}"` },
         body: JSON.stringify({ fromDayId, toDayId, legId }),
       }),
-    explore: () => request<FeatureCollection>('/explore/geojson'),
+    explore: (tripId?: string | null, signal?: AbortSignal) =>
+      request<FeatureCollection>(
+        '/explore/geojson' + (tripId ? '?tripId=' + encodeURIComponent(tripId) : ''),
+        signal ? { signal } : undefined,
+      ),
   };
 }
 
