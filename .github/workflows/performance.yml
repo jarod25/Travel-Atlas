@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'tests/benchmarks/workload*.mjs'
+      - 'packages/database/src/archive-size.ts'
       - '.github/workflows/performance.yml'
 
 permissions:

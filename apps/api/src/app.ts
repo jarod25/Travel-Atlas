@@ -5,6 +5,7 @@ import { registerHeavyReadGate } from './heavy-read-gate.js';
 import {
   ArchiveError,
   archiveLimit,
+  archiveJsonChunks,
   GeoJsonError,
   ExploreBudgetError,
   inspectArchive,
@@ -1106,9 +1107,21 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
     reply.header('Cache-Control', 'no-store');
     try {
       const archive = await store.exportArchive();
-      return reply
+      const stream = Readable.from(archiveJsonChunks(archive.manifest, archive.tables), {
+        objectMode: false,
+        highWaterMark: 64 * 1024,
+      });
+      const completion = finished(stream, { cleanup: true });
+      reply
         .header('Content-Disposition', 'attachment; filename="travel-atlas.atlas-backup.json"')
-        .send(archive);
+        .type('application/json')
+        .send(stream);
+      try {
+        await completion;
+      } catch {
+        // Fastify handles stream errors and closes the partial response.
+      }
+      return reply;
     } catch (error) {
       if (error instanceof ArchiveError) {
         return reply.code(422).send({ error: error.message });

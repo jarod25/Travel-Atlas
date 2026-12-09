@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archiveExceedsSize } from './archive-size.js';
+import { archiveExceedsSize, archiveJsonChunks } from './archive-size.js';
 
 describe('Bounded archive size calculation', () => {
   it('agrees exactly with serialized UTF-8 bytes, including escaped keys and empty tables', () => {
@@ -17,7 +17,9 @@ describe('Bounded archive size calculation', () => {
     ];
     for (const data of cases) {
       const tables = { 'a"': data, b: '[]' };
-      const size = Buffer.byteLength(JSON.stringify({ manifest, tables }), 'utf8');
+      const serialized = JSON.stringify({ manifest, tables });
+      expect([...archiveJsonChunks(manifest, tables)].join('')).toBe(serialized);
+      const size = Buffer.byteLength(serialized, 'utf8');
       expect(archiveExceedsSize(manifest, tables, size)).toBe(false);
       expect(archiveExceedsSize(manifest, tables, size - 1)).toBe(true);
     }
@@ -34,7 +36,9 @@ describe('Bounded archive size calculation', () => {
         data += String.fromCharCode((index * 457 + offset * 3373) % 65536);
       }
       const tables = { trips: data };
-      const size = Buffer.byteLength(JSON.stringify({ manifest, tables }), 'utf8');
+      const serialized = JSON.stringify({ manifest, tables });
+      expect([...archiveJsonChunks(manifest, tables)].join('')).toBe(serialized);
+      const size = Buffer.byteLength(serialized, 'utf8');
       expect(archiveExceedsSize(manifest, tables, size)).toBe(false);
       expect(archiveExceedsSize(manifest, tables, size - 1)).toBe(true);
     }
