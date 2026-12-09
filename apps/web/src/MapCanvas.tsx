@@ -214,7 +214,8 @@ export function MapCanvas({
       },
       'atlas-proposals',
     );
-    const withVisits = new URLSearchParams(routeTiles.split('?')[1]).get('includeVisits') === 'true';
+    const withVisits =
+      new URLSearchParams(routeTiles.split('?')[1]).get('includeVisits') === 'true';
     if (withVisits) {
       instance.addLayer({
         id: tileVisitId,
@@ -258,7 +259,8 @@ export function MapCanvas({
         },
         paint: { 'text-color': '#ffffff' },
       });
-      for (const layer of overviewPointLayers) instance.setLayerZoomRange(layer, 0, routeTileMinZoom);
+      for (const layer of overviewPointLayers)
+        instance.setLayerZoomRange(layer, 0, routeTileMinZoom);
     }
     instance.setLayerZoomRange('atlas-routes', 0, routeTileMinZoom);
     return () => {
