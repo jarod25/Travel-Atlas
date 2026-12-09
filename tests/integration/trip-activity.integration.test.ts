@@ -27,7 +27,10 @@ afterAll(async () => {
 
 describe('Trip activity ordering', () => {
   it('preserves empty trips and archived activity without including archived dates', async () => {
-    const [empty] = await db.insert(trips).values({ title: 'Synthetic empty activity' }).returning();
+    const [empty] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic empty activity' })
+      .returning();
     const [trip] = await db.insert(trips).values({ title: 'Synthetic mixed activity' }).returning();
     tripIds.push(empty.id, trip.id);
     await db.insert(tripDays).values({

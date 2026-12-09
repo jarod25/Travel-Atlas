@@ -165,10 +165,14 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
       const directDates = db
         .select({
           tripId: tripDays.tripId,
-          start: sql<string | null>`(MIN(${tripDays.localDate}) FILTER (WHERE NOT ${tripDays.isArchived}))::text`.as(
+          start: sql<
+            string | null
+          >`(MIN(${tripDays.localDate}) FILTER (WHERE NOT ${tripDays.isArchived}))::text`.as(
             'start_date',
           ),
-          end: sql<string | null>`(MAX(${tripDays.localDate}) FILTER (WHERE NOT ${tripDays.isArchived}))::text`.as(
+          end: sql<
+            string | null
+          >`(MAX(${tripDays.localDate}) FILTER (WHERE NOT ${tripDays.isArchived}))::text`.as(
             'end_date',
           ),
           activity: sql<string>`MAX(${tripDays.updatedAt})`.as('day_activity'),
