@@ -107,7 +107,11 @@ describe('GeoJSON import review and atomic confirmation', () => {
       .returning();
     const unnamedPlan = await analyzeGeoJson(db, {
       sourceName: 'unnamed.geojson',
-      document: { type: 'Feature', properties: null, geometry: { type: 'Point', coordinates: [66, 36] } },
+      document: {
+        type: 'Feature',
+        properties: null,
+        geometry: { type: 'Point', coordinates: [66, 36] },
+      },
       pointIndexes: [0],
     });
     expect(unnamedPlan.items[0]).toMatchObject({ status: 'duplicate', existingId: unnamed.id });
@@ -249,7 +253,13 @@ describe('GeoJSON import review and atomic confirmation', () => {
     const pending = await saveCandidate(db, input, {
       provider: 'synthetic',
       profile: 'tgv_all',
-      geometry: { type: 'LineString', coordinates: [[30, 40], [31, 41]] },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [30, 40],
+          [31, 41],
+        ],
+      },
     });
     if (pending.status !== 'ok') throw new Error('Expected pending proposal');
     const nextPlan = await analyzeGeoJson(db, next);
