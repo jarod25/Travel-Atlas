@@ -12,9 +12,7 @@ export type RouteTileQuery = {
   confidence?: string;
 };
 
-export type RouteTileResult =
-  | { status: 'ok'; data: Buffer }
-  | { status: 'too_large' };
+export type RouteTileResult = { status: 'ok'; data: Buffer } | { status: 'too_large' };
 
 export function validRouteTile(z: number, x: number, y: number): boolean {
   return (
