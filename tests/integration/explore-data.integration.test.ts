@@ -199,5 +199,36 @@ describe('Explore GeoJSON metadata', () => {
     const exact = (await store.getExplore(trip.id)) as typeof collection;
     expect(exact.features.filter((feature) => feature.properties.kind === 'visit')).toHaveLength(2);
     expect(exact.features.find((feature) => feature.properties.kind === 'route')).toEqual(route);
+
+    const cacheRows = await db.execute(sql`
+      SELECT ST_NPoints(geometry)::int AS points FROM route_display_overview
+      WHERE route_version_id = ${version.id}::uuid
+    `);
+    expect(cacheRows[0]?.points).toBe(2);
+    // Direct geometry updates must refresh the derived representation transactionally.
+    await db.execute(sql`
+      UPDATE route_versions SET geometry = ST_GeomFromText('LINESTRING(0 0,0.2 0.5,0 1)',4326)
+      WHERE id = ${version.id}::uuid
+    `);
+    const refreshed = (await store.getExplore(trip.id, {})) as typeof collection;
+    expect(
+      refreshed.features.find((feature) => feature.properties.kind === 'route')?.geometry,
+    ).toEqual({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [0.2, 0.5],
+        [0, 1],
+      ],
+    });
+    const notReduced = await db.execute(sql`
+      SELECT 1 FROM route_display_overview WHERE route_version_id = ${version.id}::uuid
+    `);
+    expect(notReduced).toHaveLength(0);
+    await db.execute(sql`
+      UPDATE route_versions SET geometry = NULL WHERE id = ${version.id}::uuid
+    `);
+    const missing = (await store.getExplore(trip.id, {})) as typeof collection;
+    expect(missing.features.some((feature) => feature.properties.kind === 'route')).toBe(false);
   });
 });

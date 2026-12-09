@@ -700,16 +700,23 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               },
             }));
           }
+          const world = Boolean(overview && level === 0);
+          const displayGeometry = world
+            ? sql`COALESCE(display.geometry, rv.geometry)`
+            : overview
+              ? sql`ST_SimplifyPreserveTopology(rv.geometry, ${0.05 / 10 ** level})`
+              : sql`rv.geometry`;
           const routes = await tx.execute(sql`
             ${activeTrips}
             SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
           l.transport_mode, l.movement_confidence,
               td.id AS day_id, td.local_date::text AS local_date,
           ST_AsGeoJSON(
-                ${overview ? sql`ST_SimplifyPreserveTopology(rv.geometry, ${0.05 / 10 ** level})` : sql`rv.geometry`},
+                ${displayGeometry},
                 15
               ) AS geojson, rv.confidence
             FROM legs l JOIN route_versions rv ON rv.id = l.selected_route_version_id
+              ${world ? sql`LEFT JOIN route_display_overview display ON display.route_version_id = rv.id` : sql``}
           JOIN visits v ON v.id = l.from_visit_id
               JOIN trip_days td ON td.id = v.trip_day_id
           JOIN visits v2 ON v2.id = l.to_visit_id
