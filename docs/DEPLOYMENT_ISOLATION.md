@@ -37,3 +37,14 @@ denied at the PostgreSQL level, independent credentials and sessions, host
 routing, backups and restore, and measured resource limits. These checks
 require real infrastructure; the integration suite only verifies the startup
 identity mechanism against a disposable database.
+
+## Automated HTTPS acceptance
+
+The compiled browser boundary suite additionally starts a real owner-mode API
+against the explicitly disposable atlas_lot0 CI database and a loopback HTTPS
+reverse proxy using a temporary self-signed certificate. It checks real cookie
+attributes, anonymous denial, wrong-origin refusal, persisted owner edits,
+logout and reauthentication. No external provider is contacted. The certificate
+is trusted only by the test browser's isolated context. The real VPS proxy,
+trusted certificate, database grants and cross-environment isolation still
+require deployment acceptance. The test is opt-in with ATLAS_HTTPS_DISPOSABLE=1.
