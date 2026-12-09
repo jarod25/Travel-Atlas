@@ -684,6 +684,15 @@ describe('Heavy read admission budget', () => {
       expect(second.headers['retry-after']).toBe('2');
       expect(calls).toBe(1);
       expect((await app.inject('/api/v1/archives/native')).statusCode).toBe(503);
+      const verify = await app.inject({
+        method: 'POST',
+        url: '/api/v1/archives/verify',
+        headers: { 'content-type': 'application/json' },
+        payload: '{invalid',
+      });
+      // Invalid JSON would normally return 400; admission precedes parsing.
+      expect(verify.statusCode).toBe(503);
+      expect(verify.headers['retry-after']).toBe('2');
       expect((await app.inject('/health')).statusCode).toBe(200);
       release();
       expect((await first).statusCode).toBe(200);
@@ -793,6 +802,26 @@ describe('Interactive map budget', () => {
       expect(refused.json().error).toContain('download the original GeoJSON');
       const overview = await app.inject('/api/v1/explore/geojson?overview=true');
       expect(overview.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Archive upload admission', () => {
+  it('releases capacity after parser errors and archive validation errors', async () => {
+    const app = buildApp(stub());
+    try {
+      const verify = (payload: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/archives/verify',
+          headers: { 'content-type': 'application/json' },
+          payload,
+        });
+      expect((await verify('{invalid')).statusCode).toBe(400);
+      expect((await verify('{}')).statusCode).toBe(422);
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
     } finally {
       await app.close();
     }

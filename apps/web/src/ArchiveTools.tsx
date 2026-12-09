@@ -42,8 +42,7 @@ export function ArchiveTools() {
   function verify(file: File) {
     void run(async () => {
       if (file.size > 64 * 1024 * 1024) throw new Error('Archive exceeds the 64 MiB limit');
-      const document: unknown = JSON.parse(await file.text());
-      setManifest(await atlasApi.verifyArchive(document));
+      setManifest(await atlasApi.verifyArchiveFile(file));
     });
   }
 
