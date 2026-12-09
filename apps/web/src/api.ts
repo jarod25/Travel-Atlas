@@ -345,11 +345,7 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         headers: { 'If-Match': `"${revision}"` },
         body: JSON.stringify({ fromDayId, toDayId, legId }),
       }),
-    explore: (
-      tripId?: string | null,
-      signal?: AbortSignal,
-      overview?: ExploreOverviewQuery,
-    ) => {
+    explore: (tripId?: string | null, signal?: AbortSignal, overview?: ExploreOverviewQuery) => {
       const params = new URLSearchParams();
       if (tripId) params.set('tripId', tripId);
       if (overview) {
