@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Group, Modal, TextInput } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { atlasApi, exploreExportUrl } from './api';
+import { AtlasHttpError, atlasApi, exploreExportUrl } from './api';
 import type {
   FeatureCollection,
   ArchivedVisitRow,
@@ -222,6 +222,15 @@ export function App() {
     () => ({
       enabled: view === 'explore' || (view === 'editor' && Boolean(tripId)),
       tripId,
+      fallbackOverview:
+        view === 'explore'
+          ? {
+              fromDate: filterFrom || undefined,
+              toDate: filterTo || undefined,
+              transportMode: filterMode || undefined,
+              confidence: filterConfidence === 'all' ? undefined : filterConfidence,
+            }
+          : {},
       overview: worldOverview
         ? {
             cell: overviewCell,
@@ -238,8 +247,10 @@ export function App() {
   const [loadedMap, setLoadedMap] = useState<{
     key: string;
     data: FeatureCollection;
+    aggregated?: boolean;
   } | null>(null);
   const features = loadedMap?.key === mapKey ? loadedMap.data : emptyFeatures;
+  const fallbackMap = loadedMap?.key === mapKey && loadedMap.aggregated === true;
   const mapScope = useRef({ scope, key: mapKey });
   const mapRequest = useRef<AbortController | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
@@ -443,8 +454,21 @@ export function App() {
     mapRequest.current = controller;
     setMapLoading(true);
     try {
-      const data = await atlasApi.explore(scope.tripId, controller.signal, scope.overview);
-      if (!controller.signal.aborted) setLoadedMap({ key, data });
+      let data;
+      let aggregated = false;
+      try {
+        data = await atlasApi.explore(scope.tripId, controller.signal, scope.overview);
+      } catch (cause) {
+        if (
+          controller.signal.aborted ||
+          scope.overview ||
+          !(cause instanceof AtlasHttpError) ||
+          cause.status !== 413
+        ) throw cause;
+        data = await atlasApi.explore(scope.tripId, controller.signal, scope.fallbackOverview);
+        aggregated = true;
+      }
+      if (!controller.signal.aborted) setLoadedMap({ key, data, aggregated });
     } catch (cause) {
       if (!controller.signal.aborted) throw cause;
     } finally {
@@ -738,7 +762,7 @@ export function App() {
   }, [selectedLeg?.id]);
   const displayed = useMemo(
     () =>
-      worldOverview
+      worldOverview || fallbackMap
         ? features
         : visibleFeatures(features, {
             tripId,
@@ -751,6 +775,7 @@ export function App() {
     [
       features,
       worldOverview,
+      fallbackMap,
       tripId,
       trips,
       view,
@@ -816,6 +841,7 @@ export function App() {
   }
 
   function selectEditorMapFeature(properties: Feature['properties']) {
+    if (properties.kind === 'cluster') return;
     if (properties.tripId && properties.tripId !== tripId) {
       navigate('editor', properties.tripId, properties.dayId ?? null);
     } else if (properties.dayId && days.some((day) => day.id === properties.dayId)) {
@@ -1458,6 +1484,9 @@ export function App() {
             exportDisabled={mapLoading || (!worldOverview && displayed.features.length === 0)}
             onImported={loadExplore}
           />
+          {fallbackMap && (
+            <p role="status">Large trip: showing a simplified map. Zoom in for detail; exports retain original geometry.</p>
+          )}
           {worldOverview && (
             <p className="map-filter-note">
               World overview: visit clusters and simplified routes. Zoom in for detailed route
@@ -1489,10 +1518,13 @@ export function App() {
             ].join(':')}
             fitBoundsOverride={overviewBounds}
             routeTiles={
-              worldOverview && !overviewCell && loadedMap?.key === mapKey && scope.overview
-                ? routeTileTemplate(scope.overview, true)
-                : undefined
+              fallbackMap
+                ? routeTileTemplate(scope.fallbackOverview, true, tripId)
+                : worldOverview && !overviewCell && loadedMap?.key === mapKey && scope.overview
+                  ? routeTileTemplate(scope.overview, true)
+                  : undefined
             }
+            zoomOverviewClusters={fallbackMap}
             onSelect={selectExploreFeature}
           />
           {selectedMapItem && (
@@ -2219,12 +2251,17 @@ export function App() {
                 </aside>
                 <section className={`editor-map mobile-${mobilePanel}`}>
                   {mapLoading && <p role="status">Loading map data…</p>}
+                  {fallbackMap && (
+                    <p role="status">Large trip: showing a simplified map. Zoom in for detail; the timeline is unchanged.</p>
+                  )}
                   <MapCanvas
                     data={editorFeatures}
                     label="Map of selected trip and its saved geometry"
                     onSelect={selectEditorMapFeature}
                     fitData={focusFeatures}
                     focusKey={mapFocusKey}
+                    routeTiles={fallbackMap ? routeTileTemplate({}, true, tripId) : undefined}
+                    zoomOverviewClusters={fallbackMap}
                   />
                   {selectedLeg && (
                     <div className="details-panel leg-details">
