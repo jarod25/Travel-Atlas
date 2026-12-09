@@ -1,0 +1,55 @@
+name: Native archive runtime profile
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/benchmarks/workload.mjs'
+      - '.github/workflows/archive-runtime.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  archive-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgis:
+        image: postgis/postgis:18-3.6
+        env:
+          POSTGRES_USER: atlas_bench
+          POSTGRES_PASSWORD: synthetic_benchmark_only
+          POSTGRES_DB: atlas_benchmark
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U atlas_bench -d atlas_benchmark"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://atlas_bench:synthetic_benchmark_only@127.0.0.1:55432/atlas_benchmark
+      ATLAS_BENCH_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @travel-atlas/database build
+      - run: pnpm --filter @travel-atlas/api build
+      - run: pnpm db:migrate
+      - name: Compare default and low-memory V8 archive workloads
+        run: node tests/benchmarks/workload.mjs --archive-profiles 100 1000 5000 | tee archive-runtime.jsonl
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: archive-runtime
+          path: archive-runtime.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
