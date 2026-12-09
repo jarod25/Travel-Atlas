@@ -7,7 +7,9 @@ travel data, deploy to the internet, or promote develop to main.
 ## Automated acceptance
 
 Run the full CI against the exact release candidate. Keep links to the final
-successful run and record the commit SHA in release notes. Required checks:
+successful run and record the commit SHA in release notes. Use the
+[packaged recipe candidate](MVP0_CANDIDATE.md) from the successful develop push.
+Required checks:
 
 - [ ] Formatting, lint, typecheck, unit and PostGIS integration tests.
 - [ ] Production and demo builds, compiled API and combined startup smoke tests.
