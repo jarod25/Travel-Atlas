@@ -21,9 +21,9 @@ Visit Place corrections retain the Visit ID and its Leg history (migration 0014)
 
 ## Mapping, reliability and privacy
 
-Explore displays saved Point and selected linear geometry through MapLibre GL JS and OpenFreeMap. MapLibre is dynamically imported from a CDN; map tiles and the CDN require network access. If map initialization fails, timeline editing remains available, but a fully offline map is **not** implemented. No server-generated fake geometry is used.
+Explore displays saved Point and selected linear geometry through MapLibre GL JS and OpenFreeMap. MapLibre is bundled locally and loaded dynamically; external basemap tiles require network access. If map initialization fails, timeline editing remains available, but a fully offline map is **not** implemented. No server-generated fake geometry is used.
 
-The code repository is public; only synthetic fixtures may be committed. Personal itinerary data, traces, media, evidence and secrets must remain in private runtime storage. There is no authentication, external sharing, deployment, production-ready authorization, or protected multiuser API yet. Do not expose the local API to the public Internet.
+The code repository is public; only synthetic fixtures may be committed. Personal itinerary data, traces, media, evidence and secrets must remain in private runtime storage. The MVP-0 candidate adds single-owner authentication, explicit public projection and a browser-only demo; this is not a multiuser API. Actual VPS deployment and release acceptance remain outstanding. Do not expose the local API to the public Internet. See the [release checklist](MVP0_RELEASE_CHECKLIST.md).
 
 ## Lot boundaries
 
@@ -35,7 +35,7 @@ The code repository is public; only synthetic fixtures may be committed. Persona
 
 ## Lot 0 feasibility — accurately scoped
 
-Local feasibility tests performed on November 3, 2026 subsequently succeeded on the user's PC: PostgreSQL 18 / PostGIS 3.6.2 and Drizzle geometry round-trips (LineString, MultiLineString, SRID 4326, GeoJSON, null geometry, distances and type constraints) passed. OpenRailRouting returned HTTP 200 for **both** `tgv_all` routes: Belfort-Montbéliard TGV → Strasbourg (754 points, 151,001.72 m) and Strasbourg → CDG 2 TGV (1,890 points, 418,097.822 m). The geometries were inspected and judged plausible by the user; they remain **estimated** network routes, not confirmed historical GPS tracks. Earlier DNS `EAI_AGAIN` failures occurred in a different analysis environment and were superseded by these successful local tests. These feasibility results do **not** mean the Lot 4 routing adapters are integrated with the Lot 3 application.
+Local feasibility tests performed on November 3, 2026 subsequently succeeded on the user's PC: PostgreSQL 18 / PostGIS 3.6.2 and Drizzle geometry round-trips (LineString, MultiLineString, SRID 4326, GeoJSON, null geometry, distances and type constraints) passed. OpenRailRouting returned HTTP 200 for **both** `tgv_all` routes: Belfort-Montbéliard TGV → Strasbourg (754 points, 151,001.72 m) and Strasbourg → CDG 2 TGV (1,890 points, 418,097.822 m). The geometries were inspected and judged plausible by the user; they remain **estimated** network routes, not confirmed historical GPS tracks. Earlier DNS `EAI_AGAIN` failures occurred in a different analysis environment and were superseded by these successful local tests. These feasibility results are separate from the now-implemented Lot 4 routing adapters and do not establish successful live end-to-end acceptance.
 
 ## Local verification
 

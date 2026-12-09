@@ -1,11 +1,11 @@
 # MVP-0: production access and public demo
 
-Status: requirements accepted; technical design proposed; implementation incomplete.
+Status: core access, publication and demo boundaries implemented; release acceptance and deployment outstanding.
 
 The owner requires a publicly readable production atlas with owner-only editing,
 a separate non-persistent interactive demo and an independently hosted staging
-environment. Production and demo must be ready before MVP-0 deployment. Continue
-Lot 5 consolidation before starting Lot 6 acceptance. Keep the existing monorepo
+environment. Production and demo must be ready before MVP-0 deployment. Follow the
+[MVP-0 release checklist](../MVP0_RELEASE_CHECKLIST.md). Keep the existing monorepo
 and release workflow; a public demo is not a deployment of the develop branch.
 
 ## Proposed boundaries
@@ -66,9 +66,10 @@ API remains unsuitable for direct public exposure until the gates above pass.
 
 ## Owner access implementation (first security boundary)
 
-The owner mode is an intentionally private API until a separately reviewed public
-projection exists. All routes except health, session status and login require
-an owner session, including reads, downloads and tiles. Local mode binds only
+The owner mode is an intentionally private API; the reviewed public projection
+is served separately as a static file. All routes except health, session status,
+login and idempotent logout require an owner session, including reads, downloads
+and tiles. Local mode binds only
 to loopback and is refused with NODE_ENV=production. Owner mode requires the
 configured external HTTPS origin and a SHA-256 digest of a random 32-byte owner
 token (generate separately for each deployment). Do not reuse the database
@@ -89,8 +90,8 @@ an eight-failure per-minute global login throttle. The process restart revokes
 all sessions. Login throttling is intentionally global, so a hostile client can
 briefly prevent legitimate login; configure reverse-proxy rate limits as well.
 No proxy identity headers are trusted. A single API process per environment is
-required for this session design. No public data or demo is enabled by this
-change. Deployment requires independent review, real HTTPS tests, proxy limits,
+required for this session design. The compiled UI and API now have a loopback
+HTTPS acceptance test. Actual deployment requires independent review, proxy limits,
 separate secrets/databases and the other release gates above.
 
 ## Deployment topology clarification
