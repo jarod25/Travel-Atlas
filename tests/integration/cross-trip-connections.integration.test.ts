@@ -26,7 +26,10 @@ afterAll(async () => {
 });
 describe('Cross-trip boundary connections', () => {
   it('scopes timeline reads to the requested day while preserving inbound and outbound edges', async () => {
-    const [parent] = await db.insert(trips).values({ title: 'Synthetic scoped parent' }).returning();
+    const [parent] = await db
+      .insert(trips)
+      .values({ title: 'Synthetic scoped parent' })
+      .returning();
     const [child] = await db
       .insert(trips)
       .values({ title: 'Synthetic scoped child', parentTripId: parent.id })
@@ -75,13 +78,14 @@ describe('Cross-trip boundary connections', () => {
     };
     expect(first.visits.map((visit) => visit.id)).toEqual(ordered.slice(0, 3).map((v) => v.id));
     expect(first.legs).toHaveLength(2);
-    expect(first.crossDayLegs.map((leg) => leg.id).sort()).toEqual([inbound.id, outbound.id].sort());
+    expect(first.crossDayLegs.map((leg) => leg.id).sort()).toEqual(
+      [inbound.id, outbound.id].sort(),
+    );
     const unrelated = (await store.getTimeline(child.id, days[31].id)) as typeof first;
     expect(unrelated.legs).toHaveLength(2);
     expect(unrelated.crossDayLegs).toHaveLength(0);
     expect(await store.getTimeline(parent.id, days[0].id)).toBeNull();
   });
-
 
   it('records, reconnects and archives an explicit Leg within one trip family', async () => {
     const [parent] = await db.insert(trips).values({ title: 'Synthetic Japan trip' }).returning();
