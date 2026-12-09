@@ -1,9 +1,23 @@
-import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { legs, places, routeProposals, tripDays, trips, visits } from './schema.js';
 
 function pairKey(fromId: string, toId: string): string {
   return fromId + ':' + toId;
+}
+
+// Callers hold the day lock and choose two disjoint position ranges so the
+// immediate partial unique index never sees a transient duplicate.
+async function setPositions(
+  db: PostgresJsDatabase,
+  positions: { id: string; position: number }[],
+) {
+  if (!positions.length) return;
+  await db.execute(sql`
+    UPDATE visits AS v SET position = p.position
+    FROM jsonb_to_recordset(${JSON.stringify(positions)}::jsonb) AS p(id uuid, position integer)
+    WHERE v.id = p.id AND NOT v.is_archived
+  `);
 }
 
 /**
@@ -125,11 +139,12 @@ export async function reorderVisitsInDay(
       )
       .orderBy(asc(visits.position));
     const ids = existing.map((visit) => visit.id);
+    const owned = new Set(ids);
     const requested = input.orderedVisitIds;
     if (
       requested.length !== ids.length ||
       new Set(requested).size !== ids.length ||
-      requested.some((id) => !ids.includes(id))
+      requested.some((id) => !owned.has(id))
     ) {
       throw new Error('Visit order must be an exact permutation of this day');
     }
@@ -152,7 +167,6 @@ export async function reorderVisitsInDay(
         ),
       );
 
-    const owned = new Set(ids);
     if (current.some((leg) => !owned.has(leg.fromVisitId) || !owned.has(leg.toVisitId))) {
       throw new Error('Cannot reorder a day with a current cross-day connection');
     }
@@ -162,19 +176,23 @@ export async function reorderVisitsInDay(
       requested.slice(1).map((toId, index) => pairKey(requested[index], toId)),
     );
     const retainedPairs = new Set<string>();
-    let archivedLegCount = 0;
+    const retiredIds: string[] = [];
     for (const leg of current) {
       const key = pairKey(leg.fromVisitId, leg.toVisitId);
       if (desiredPairs.has(key)) {
         retainedPairs.add(key);
         continue;
       }
-      await tx.update(legs).set({ isCurrent: false }).where(eq(legs.id, leg.id));
+      retiredIds.push(leg.id);
+    }
+    if (retiredIds.length) {
+      await tx.update(legs).set({ isCurrent: false }).where(inArray(legs.id, retiredIds));
       await tx
         .update(routeProposals)
         .set({ status: 'invalidated', reviewedAt: new Date() })
-        .where(and(eq(routeProposals.legId, leg.id), eq(routeProposals.status, 'pending')));
-      archivedLegCount += 1;
+        .where(
+          and(inArray(routeProposals.legId, retiredIds), eq(routeProposals.status, 'pending')),
+        );
     }
 
     // Avoid transient unique-position conflicts while applying a permutation.
@@ -182,15 +200,8 @@ export async function reorderVisitsInDay(
     if (temporaryBase + ids.length > 2147483647) {
       throw new Error('Visit positions exceed the database integer range');
     }
-    for (let index = 0; index < requested.length; index += 1) {
-      await tx
-        .update(visits)
-        .set({ position: temporaryBase + index })
-        .where(eq(visits.id, requested[index]));
-    }
-    for (let index = 0; index < requested.length; index += 1) {
-      await tx.update(visits).set({ position: index }).where(eq(visits.id, requested[index]));
-    }
+    await setPositions(tx, requested.map((id, index) => ({ id, position: temporaryBase + index })));
+    await setPositions(tx, requested.map((id, position) => ({ id, position })));
 
     // Reuse a historical Leg only when its directed Visit pair is unambiguous.
     // Selecting one of several historical records would silently assign possibly
@@ -212,7 +223,8 @@ export async function reorderVisitsInDay(
       historicalByPair.set(key, [...(historicalByPair.get(key) ?? []), leg.id]);
     }
 
-    let newLegCount = 0;
+    const restoredIds: string[] = [];
+    const drafts: (typeof legs.$inferInsert)[] = [];
     for (let index = 1; index < requested.length; index += 1) {
       const fromVisitId = requested[index - 1];
       const toVisitId = requested[index];
@@ -222,14 +234,17 @@ export async function reorderVisitsInDay(
       if (candidates.length === 1) {
         // Keep the original Leg ID, recorded facts and selected RouteVersion.
         // Pending route proposals were invalidated when the Leg was retired.
-        await tx.update(legs).set({ isCurrent: true }).where(eq(legs.id, candidates[0]));
+        restoredIds.push(candidates[0]);
         continue;
       }
-      await tx.insert(legs).values({ tripId: input.tripId, fromVisitId, toVisitId });
-      newLegCount += 1;
+      drafts.push({ tripId: input.tripId, fromVisitId, toVisitId });
     }
+    if (restoredIds.length) {
+      await tx.update(legs).set({ isCurrent: true }).where(inArray(legs.id, restoredIds));
+    }
+    if (drafts.length) await tx.insert(legs).values(drafts);
 
-    return { changed: true, archivedLegCount, newLegCount };
+    return { changed: true, archivedLegCount: retiredIds.length, newLegCount: drafts.length };
   });
 }
 
@@ -316,15 +331,11 @@ export async function archiveVisitFromDay(
     if (base + remaining.length > 2147483647) {
       throw new Error('Visit positions exceed the database integer range');
     }
-    for (let index = 0; index < remaining.length; index += 1) {
-      await tx
-        .update(visits)
-        .set({ position: base + index })
-        .where(eq(visits.id, remaining[index].id));
-    }
-    for (let index = 0; index < remaining.length; index += 1) {
-      await tx.update(visits).set({ position: index }).where(eq(visits.id, remaining[index].id));
-    }
+    await setPositions(
+      tx,
+      remaining.map((visit, index) => ({ id: visit.id, position: base + index })),
+    );
+    await setPositions(tx, remaining.map((visit, position) => ({ id: visit.id, position })));
     let newLegCount = 0;
     for (let index = 1; index < remaining.length; index += 1) {
       if (retainedPairs.has(pairKey(remaining[index - 1].id, remaining[index].id))) continue;
@@ -427,21 +438,19 @@ export async function restoreVisitToDay(
     if (temporaryBase + active.length > 2147483647) {
       throw new Error('Visit positions exceed the database integer range');
     }
-    for (let index = 0; index < active.length; index += 1) {
-      await tx
-        .update(visits)
-        .set({ position: temporaryBase + index })
-        .where(eq(visits.id, active[index].id));
-    }
+    await setPositions(
+      tx,
+      active.map((visit, index) => ({ id: visit.id, position: temporaryBase + index })),
+    );
     // Archived Visits do not participate in the active-position unique index.
     await tx
       .update(visits)
       .set({ isArchived: false, position: insertAt, revision: archived.revision + 1 })
       .where(eq(visits.id, archived.id));
-    for (let index = 0; index < orderedIds.length; index += 1) {
-      if (orderedIds[index] === archived.id) continue;
-      await tx.update(visits).set({ position: index }).where(eq(visits.id, orderedIds[index]));
-    }
+    await setPositions(
+      tx,
+      orderedIds.map((id, position) => ({ id, position })).filter((item) => item.id !== archived.id),
+    );
 
     const historical = await tx
       .select({ id: legs.id, fromVisitId: legs.fromVisitId, toVisitId: legs.toVisitId })
