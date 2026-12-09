@@ -10,6 +10,11 @@ test('production has a read-only public screen and unlinked authenticated editor
 }) => {
   let authenticated = false;
   const privateReads: string[] = [];
+  const editorChunks: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/\/assets\/EditorWorkspace-[^/]+\.js$/.test(path)) editorChunks.push(path);
+  });
   const session = () => ({ mode: 'owner', authenticated, publicView: true });
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -57,13 +62,16 @@ test('production has a read-only public screen and unlinked authenticated editor
   await expect(page.locator('a[href^="/admin"]')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
   expect(privateReads).toEqual([]);
+  expect(editorChunks).toEqual([]);
 
   await page.goto(production + '/admin');
   await expect(page.getByLabel('Owner token')).toBeVisible();
   expect(privateReads).toEqual([]);
+  expect(editorChunks).toEqual([]);
   await page.getByLabel('Owner token').fill('synthetic-fixture-only');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Explore the atlas' })).toBeVisible();
+  expect(editorChunks.length).toBeGreaterThan(0);
   await expect(page).toHaveURL(production + '/admin/explore');
   await page
     .getByRole('navigation', { name: 'Main navigation' })
