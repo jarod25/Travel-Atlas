@@ -70,6 +70,30 @@ describe('Geographic provider adapters', () => {
     );
   });
 
+  it('bounds total rail coordinates across segments without truncating valid geometry', async () => {
+    const segment = Array.from({ length: 100000 }, (_, index) => [7 + index / 1e6, 47]);
+    const valid = { type: 'MultiLineString', coordinates: [segment, segment] };
+    const providers = createProviders(config, async () =>
+      Response.json({ paths: [{ points: valid }] }),
+    );
+    expect((await providers.route(input)).geometry).toEqual(valid);
+    valid.coordinates.push(points.coordinates);
+    await expect(providers.route(input)).rejects.toMatchObject({
+      status: 502,
+      message: 'Provider route is too large',
+    });
+  });
+
+  it('bounds decoded Valhalla coordinates across waypoint legs', async () => {
+    const shape = '??' + '?A'.repeat(100000);
+    const providers = createProviders(config, async () =>
+      Response.json({ trip: { legs: [{ shape }, { shape }] } }),
+    );
+    await expect(
+      providers.route({ ...input, transportMode: 'walking' }, 'non_tgv', [[7.5, 47.2]]),
+    ).rejects.toMatchObject({ status: 502, message: 'Provider route is too large' });
+  });
+
   it('rejects truncated encoded shapes instead of drawing a fallback', async () => {
     const providers = createProviders(config, async () =>
       Response.json({ trip: { legs: [{ shape: '_' }] } }),
