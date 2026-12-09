@@ -10,21 +10,28 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
   const trip = await (await request.post('/api/v1/trips', { data: { title } })).json();
   const day = await (await request.post('/api/v1/trips/' + trip.id + '/days', { data: {} })).json();
   const root = '/api/v1/trips/' + trip.id + '/days/' + day.id;
-  for (const coordinates of [[30, 40], [31, 41]]) {
+  for (const coordinates of [
+    [30, 40],
+    [31, 41],
+  ]) {
     const place = await (
       await request.post('/api/v1/places/geocoded', {
         data: { name: title + coordinates[0], coordinates },
       })
     ).json();
-    expect((await request.post(root + '/visits', { data: { placeId: place.id } })).status()).toBe(201);
+    expect((await request.post(root + '/visits', { data: { placeId: place.id } })).status()).toBe(
+      201,
+    );
   }
   const initial = await (await request.get(root + '/timeline')).json();
   const leg = initial.legs[0];
   expect(
-    (await request.patch('/api/v1/legs/' + leg.id, {
-      headers: { 'If-Match': '"' + leg.revision + '"' },
-      data: { transportMode: 'train' },
-    })).status(),
+    (
+      await request.patch('/api/v1/legs/' + leg.id, {
+        headers: { 'If-Match': '"' + leg.revision + '"' },
+        data: { transportMode: 'train' },
+      })
+    ).status(),
   ).toBe(200);
   const point = {
     type: 'Feature',
@@ -34,7 +41,14 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
   const line = {
     type: 'Feature',
     properties: { name: 'Imported line', confidence: 'confirmed' },
-    geometry: { type: 'LineString', coordinates: [[30, 40], [30.5, 40.5], [31, 41]] },
+    geometry: {
+      type: 'LineString',
+      coordinates: [
+        [30, 40],
+        [30.5, 40.5],
+        [31, 41],
+      ],
+    },
   };
   const document = { type: 'FeatureCollection', features: [point, point, line] };
 
@@ -55,7 +69,9 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
   expect(before.versions).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Confirm GeoJSON import' }).click();
   await expect(dialog.getByText('Import saved')).toBeVisible();
-  await expect(dialog.getByText('1 Place(s), 1 route version(s), 1 duplicate(s) skipped.')).toBeVisible();
+  await expect(
+    dialog.getByText('1 Place(s), 1 route version(s), 1 duplicate(s) skipped.'),
+  ).toBeVisible();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 
   const routes = await (await request.get('/api/v1/legs/' + leg.id + '/routes')).json();
@@ -76,5 +92,9 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
   const exported = JSON.parse(await readFile(path, 'utf8'));
   expect(exported.type).toBe('FeatureCollection');
   expect(exported.features).toHaveLength(3);
-  expect(exported.features.find((item: { properties: { kind: string } }) => item.properties.kind === 'route').geometry).toEqual(line.geometry);
+  expect(
+    exported.features.find(
+      (item: { properties: { kind: string } }) => item.properties.kind === 'route',
+    ).geometry,
+  ).toEqual(line.geometry);
 });

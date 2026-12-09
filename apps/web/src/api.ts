@@ -172,8 +172,7 @@ function post<T>(path: string, payload: unknown) {
   return request<T>(path, { method: 'POST', body: JSON.stringify(payload) });
 }
 export const atlasApi = {
-  inspectGeoJson: (document: unknown) =>
-    post<ImportFeature[]>('/geojson/inspect', { document }),
+  inspectGeoJson: (document: unknown) => post<ImportFeature[]>('/geojson/inspect', { document }),
   analyzeGeoJson: (input: GeoJsonRequest) => post<GeoJsonPlan>('/geojson/analyze', input),
   confirmGeoJson: (input: GeoJsonRequest, reviewToken: string) =>
     post<GeoJsonResult>('/geojson/confirm', { ...input, reviewToken }),

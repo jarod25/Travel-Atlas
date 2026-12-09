@@ -4,10 +4,7 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { randomUUID } from 'node:crypto';
-import {
-  analyzeGeoJson,
-  confirmGeoJson,
-} from '../../packages/database/src/geojson-import';
+import { analyzeGeoJson, confirmGeoJson } from '../../packages/database/src/geojson-import';
 import {
   listRoutes,
   selectRouteVersion,
@@ -73,7 +70,9 @@ describe('GeoJSON import review and atomic confirmation', () => {
     expect(result).toMatchObject({ placesCreated: 2, routesCreated: 0, duplicatesSkipped: 1 });
     expect(await db.select().from(visits)).toHaveLength(0);
     expect(await db.select().from(evidenceLinks)).toHaveLength(2);
-    expect((await db.select().from(places)).every((place) => place.locationConfidence === 'unknown')).toBe(true);
+    expect(
+      (await db.select().from(places)).every((place) => place.locationConfidence === 'unknown'),
+    ).toBe(true);
     const repeat = await analyzeGeoJson(db, approved);
     expect(repeat.createCount).toBe(0);
     expect(repeat.duplicateCount).toBe(3);
@@ -134,7 +133,15 @@ describe('GeoJSON import review and atomic confirmation', () => {
       type: 'FeatureCollection',
       features: [
         feature('Point', [30, 42], 'Synthetic transactional point'),
-        feature('LineString', [[30, 40], [30.123456789123, 40.5], [31, 41]], 'Synthetic route'),
+        feature(
+          'LineString',
+          [
+            [30, 40],
+            [30.123456789123, 40.5],
+            [31, 41],
+          ],
+          'Synthetic route',
+        ),
       ],
     };
     const request = {
@@ -193,7 +200,14 @@ describe('GeoJSON import review and atomic confirmation', () => {
 
     const next = {
       ...same,
-      document: feature('LineString', [[30, 40], [31, 41]], 'Second line'),
+      document: feature(
+        'LineString',
+        [
+          [30, 40],
+          [31, 41],
+        ],
+        'Second line',
+      ),
       pointIndexes: [],
       lineIndex: 0,
     };
@@ -201,7 +215,12 @@ describe('GeoJSON import review and atomic confirmation', () => {
     const second = await confirmGeoJson(db, next, nextPlan.token);
     expect(second.routesCreated).toBe(1);
     const [updated] = await db.select().from(legs).where(eq(legs.id, leg.id));
-    const selected = await selectRouteVersion(db, leg.id, result.selectedVersionId!, updated.revision);
+    const selected = await selectRouteVersion(
+      db,
+      leg.id,
+      result.selectedVersionId!,
+      updated.revision,
+    );
     expect(selected.status).toBe('ok');
     expect((await listRoutes(db, leg.id))?.selectedVersionId).toBe(result.selectedVersionId);
   });

@@ -110,7 +110,9 @@ export function inspectGeoJson(document: unknown): ImportFeature[] {
         ? [root]
         : null;
   if (!features || features.length > maxFeatures) {
-    throw new GeoJsonError('Expected a GeoJSON Feature or FeatureCollection (at most 250 features)');
+    throw new GeoJsonError(
+      'Expected a GeoJSON Feature or FeatureCollection (at most 250 features)',
+    );
   }
   let total = 0;
   return features.map((value, index) => {

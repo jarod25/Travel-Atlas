@@ -12,8 +12,14 @@ describe('GeoJSON inspection', () => {
       features: [
         feature('Point', [0, 0]),
         feature('MultiLineString', [
-          [[0, 0], [1, 1]],
-          [[2, 2], [3, 3]],
+          [
+            [0, 0],
+            [1, 1],
+          ],
+          [
+            [2, 2],
+            [3, 3],
+          ],
         ]),
       ],
     };
@@ -30,7 +36,10 @@ describe('GeoJSON inspection', () => {
         feature('Polygon', []),
         feature('Point', [180.1, 0]),
         feature('Point', [7, 47, 500]),
-        feature('LineString', [[0, 0], [0, 0]]),
+        feature('LineString', [
+          [0, 0],
+          [0, 0],
+        ]),
       ],
     });
     expect(result.map((item) => item.kind)).toEqual([
