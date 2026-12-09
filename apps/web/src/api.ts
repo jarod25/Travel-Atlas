@@ -1,3 +1,6 @@
+import { demoMode } from './deployment-mode';
+import { createDemoTransport } from './demo-transport';
+
 const prefix = '/api/v1';
 
 export interface Trip {
@@ -409,4 +412,4 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
   };
 }
 
-export const atlasApi = createAtlasApi();
+export const atlasApi = createAtlasApi(demoMode ? createDemoTransport() : undefined);

@@ -1,3 +1,4 @@
+import { demoMode } from './deployment-mode';
 import { useState } from 'react';
 import { Modal } from '@mantine/core';
 import { atlasApi } from './api';
@@ -41,6 +42,9 @@ export function ArchiveTools() {
       setManifest(await atlasApi.verifyArchiveFile(file));
     });
   }
+
+  if (demoMode)
+    return <p className="muted">Native backups are unavailable in this temporary demo.</p>;
 
   return (
     <div className="geojson-actions">

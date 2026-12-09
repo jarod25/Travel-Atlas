@@ -47,6 +47,7 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm test:integration
       - run: pnpm build
+      - run: pnpm --filter @travel-atlas/web build:demo
       - run: pnpm smoke:api
       - run: pnpm smoke:web
         env:

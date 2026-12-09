@@ -27,6 +27,7 @@ import { GeocodeSearch } from './GeocodeSearch';
 import { schedulePlaceSearch } from './place-search';
 import { GeoJsonTools } from './GeoJsonTools';
 import { ArchiveTools } from './ArchiveTools';
+import { demoMode } from './deployment-mode';
 
 type View = 'explore' | 'trips' | 'editor';
 type MobilePanel = 'timeline' | 'map';
@@ -35,6 +36,7 @@ const lastEditorTripKey = 'travel-atlas:last-editor-trip';
 const colorPreferenceKey = 'travel-atlas:map-colors';
 
 function readColorPreference(): ColorMode {
+  if (demoMode) return 'trip';
   try {
     return window.localStorage.getItem(colorPreferenceKey) === 'transport' ? 'transport' : 'trip';
   } catch {
@@ -47,6 +49,7 @@ function isTripActive(trip: Trip): boolean {
 }
 
 function readLastEditorTrip(): string | null {
+  if (demoMode) return null;
   try {
     return window.localStorage.getItem(lastEditorTripKey);
   } catch {
@@ -191,6 +194,7 @@ export function App() {
   });
   const [colorBy, setColorBy] = useState<ColorMode>(readColorPreference);
   useEffect(() => {
+    if (demoMode) return;
     try {
       window.localStorage.setItem(colorPreferenceKey, colorBy);
     } catch {
@@ -571,6 +575,7 @@ export function App() {
   useEffect(() => {
     if (view !== 'editor' || !selectedTrip || !isTripActive(selectedTrip)) return;
     setLastEditorTripId(selectedTrip.id);
+    if (demoMode) return;
     try {
       window.localStorage.setItem(lastEditorTripKey, selectedTrip.id);
     } catch {
@@ -1532,14 +1537,16 @@ export function App() {
             ].join(':')}
             fitBoundsOverride={overviewBounds}
             routeTiles={
-              fallbackMap
-                ? routeTileTemplate(scope.fallbackOverview, true, tripId)
-                : worldOverview &&
-                    (!overviewCell || tilesOnly) &&
-                    loadedMap?.key === mapKey &&
-                    scope.overview
-                  ? routeTileTemplate(scope.overview, true)
-                  : undefined
+              demoMode
+                ? undefined
+                : fallbackMap
+                  ? routeTileTemplate(scope.fallbackOverview, true, tripId)
+                  : worldOverview &&
+                      (!overviewCell || tilesOnly) &&
+                      loadedMap?.key === mapKey &&
+                      scope.overview
+                    ? routeTileTemplate(scope.overview, true)
+                    : undefined
             }
             zoomOverviewClusters={fallbackMap || tilesOnly}
             onSelect={selectExploreFeature}
@@ -2283,7 +2290,9 @@ export function App() {
                     onSelect={selectEditorMapFeature}
                     fitData={focusFeatures}
                     focusKey={mapFocusKey}
-                    routeTiles={fallbackMap ? routeTileTemplate({}, true, tripId) : undefined}
+                    routeTiles={
+                      !demoMode && fallbackMap ? routeTileTemplate({}, true, tripId) : undefined
+                    }
                     zoomOverviewClusters={fallbackMap}
                   />
                   {selectedLeg && (
