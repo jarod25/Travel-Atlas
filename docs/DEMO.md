@@ -17,5 +17,6 @@ The map still loads its external basemap and MapLibre assets; warn visitors not
 to enter personal data. The demo is not a fully offline app.
 
 The test suite checks separate transports, reset, refused requests and zero
-global fetch calls for the data layer. A real browser acceptance test of the
-separate build and complete feature parity remain release gates.
+global fetch calls for the data layer. The compiled browser builds are also exercised by the deployment-boundary
+Playwright suite (no live external providers). Complete feature parity and
+actual HTTPS deployment remain release gates.

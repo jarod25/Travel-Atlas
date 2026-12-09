@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 export type AccessConfig =
-  { mode: 'local' } | { mode: 'owner'; origin: string; tokenDigest: string };
+  { mode: 'local' } | { mode: 'owner'; origin: string; tokenDigest: string; publicView?: boolean };
 
 const cookieName = '__Host-atlas-session';
 const lifetime = 12 * 60 * 60 * 1000;
@@ -31,7 +31,12 @@ export function accessConfig(env: NodeJS.ProcessEnv, host: string): AccessConfig
   }
   if (!validOrigin) throw new Error('ATLAS_PUBLIC_ORIGIN must be an exact HTTPS origin');
   if (!/^[a-f0-9]{64}$/.test(tokenDigest)) throw new Error('Invalid ATLAS_OWNER_TOKEN_SHA256');
-  return { mode, origin, tokenDigest };
+  return {
+    mode,
+    origin,
+    tokenDigest,
+    ...(env.ATLAS_ENVIRONMENT === 'production' ? { publicView: true } : {}),
+  };
 }
 
 function hash(value: string) {
@@ -104,6 +109,7 @@ export function registerOwnerAccess(
   app.get('/api/v1/auth/session', async (request) => ({
     mode: 'owner',
     authenticated: authenticated(request),
+    publicView: config.publicView === true,
   }));
 
   app.post<{ Body: { token: string } }>(
@@ -146,7 +152,7 @@ export function registerOwnerAccess(
       const session = randomBytes(32).toString('base64url');
       sessions.set(hash(session), now() + lifetime);
       reply.header('Set-Cookie', sessionCookie(session, lifetime / 1000));
-      return { mode: 'owner', authenticated: true };
+      return { mode: 'owner', authenticated: true, publicView: config.publicView === true };
     },
   );
 
@@ -154,6 +160,6 @@ export function registerOwnerAccess(
     const key = sessionKey(request);
     if (key !== null) sessions.delete(key);
     reply.header('Set-Cookie', sessionCookie('', 0));
-    return { mode: 'owner', authenticated: false };
+    return { mode: 'owner', authenticated: false, publicView: config.publicView === true };
   });
 }

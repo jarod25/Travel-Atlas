@@ -38,5 +38,34 @@ label before copying an approved artifact to a public location. Never use the
 native archive as a publication artifact. Removing a published file cannot
 revoke downloads or copies held by visitors.
 
-This increment does not implement the public view, authenticated publish or
-withdraw UI, proxy configuration, or the demo. Those remain release gates.
+Authenticated publication and withdrawal UI, proxy configuration and actual
+production deployment remain release gates.
+
+## Public view within the production site
+
+There are exactly three deployed environments: production, staging and demo.
+Production uses one origin and one normal web build: anonymous visitors see
+the public map with no sign-in link. The owner navigates directly to `/admin`
+(on that same origin) to authenticate. Editor navigation remains under
+`/admin/`. The public map stays read-only even with an active owner session.
+The unlinked route is not a security boundary; all private API requests
+still require server-side authentication.
+Set ATLAS_ENVIRONMENT=production to enable the public view. Staging remains
+private with its own API, database and credentials. Demo remains a separate
+browser-only build on the owner's .dev domain. Hostnames remain configurable.
+The production proxy serves `/published.geojson` as a static file, without
+cookies or redirects, and proxies `/api` to the authenticated production API.
+The published file must have no-store caching and no SPA fallback.
+Staging and demo must not serve the production publication file.
+
+After reviewing the private draft, copy it into a temporary file on the same
+filesystem as the public document root and atomically rename it to
+`published.geojson`. The destination directory must contain only approved
+public assets, never the source selection or an archive. Withdrawal removes
+that file. Existing downloads and browser copies cannot be recalled.
+
+The viewer rejects unexpected fields, non-public identifiers and malformed
+geometries, and does not request private records. Client-side validation is
+not a security boundary: if a private file is accidentally served, the bytes
+are already public. Review and deployment isolation remain mandatory.
+The map still requests external MapLibre and basemap resources.
