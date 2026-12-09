@@ -1,0 +1,12 @@
+.public-atlas {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.public-atlas .map-shell {
+  min-height: min(65vh, 700px);
+}
+.public-atlas select {
+  margin: 0.5rem;
+  max-width: 90%;
+}

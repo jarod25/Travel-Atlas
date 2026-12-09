@@ -61,8 +61,12 @@ function exploreParams() {
   return new URLSearchParams(window.location.search);
 }
 
-function readLocation(): { view: View; tripId: string | null; dayId: string | null } {
-  const path = window.location.pathname;
+function readLocation(basePath: string): {
+  view: View;
+  tripId: string | null;
+  dayId: string | null;
+} {
+  const path = window.location.pathname.slice(basePath.length);
   if (path === '/explore' || path === '/') {
     return { view: 'explore', tripId: exploreParams().get('trip'), dayId: null };
   }
@@ -180,9 +184,9 @@ function TripPeriodSummary({ trip }: { trip: Trip }) {
   );
 }
 
-export function App() {
+export function App({ basePath = '' }: { basePath?: string } = {}) {
   const addVisitRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<View>(() => readLocation().view);
+  const [view, setView] = useState<View>(() => readLocation(basePath).view);
   const [filterFrom, setFilterFrom] = useState(() => exploreParams().get('from') ?? '');
   const [filterTo, setFilterTo] = useState(() => exploreParams().get('to') ?? '');
   const [filterMode, setFilterMode] = useState(() => exploreParams().get('transport') ?? '');
@@ -205,12 +209,12 @@ export function App() {
   const [selectedMapItem, setSelectedMapItem] = useState<Feature['properties'] | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [lastEditorTripId, setLastEditorTripId] = useState(readLastEditorTrip);
-  const [tripId, setTripId] = useState<string | null>(() => readLocation().tripId);
+  const [tripId, setTripId] = useState<string | null>(() => readLocation(basePath).tripId);
   const [days, setDays] = useState<TripDay[]>([]);
   const [combinedDays, setCombinedDays] = useState<
     (TripDay & { tripTitle: string; depth: number })[]
   >([]);
-  const [dayId, setDayId] = useState<string | null>(() => readLocation().dayId);
+  const [dayId, setDayId] = useState<string | null>(() => readLocation(basePath).dayId);
   const [loadedTimeline, setTimeline] = useState<Timeline | null>(null);
   const [loadedArchivedVisits, setArchivedVisits] = useState<ArchivedVisitRow[]>([]);
   const timeline =
@@ -340,7 +344,7 @@ export function App() {
       setSelectedVisitId(null);
       setSelectedLegId(null);
     }
-    const url = urlFor(targetView, nextTripId, nextDayId);
+    const url = basePath + urlFor(targetView, nextTripId, nextDayId);
     if (window.location.pathname + window.location.search !== url) {
       window.history.pushState(null, '', url);
     }
@@ -352,7 +356,7 @@ export function App() {
   }
   useEffect(() => {
     const onPopState = () => {
-      const next = readLocation();
+      const next = readLocation(basePath);
       setSelectedVisitId(null);
       setSelectedLegId(null);
       setView(next.view);
@@ -373,16 +377,20 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [basePath]);
   useEffect(() => {
-    if (view !== 'editor' || !tripId || window.location.pathname !== '/trips/' + tripId) {
+    if (
+      view !== 'editor' ||
+      !tripId ||
+      window.location.pathname !== basePath + '/trips/' + tripId
+    ) {
       return;
     }
-    const url = urlFor('editor', tripId, dayId);
+    const url = basePath + urlFor('editor', tripId, dayId);
     if (window.location.pathname + window.location.search !== url) {
       window.history.replaceState(null, '', url);
     }
-  }, [view, tripId, dayId]);
+  }, [basePath, view, tripId, dayId]);
 
   useEffect(() => {
     if (view !== 'explore') return;
@@ -393,11 +401,11 @@ export function App() {
     if (filterMode) params.set('transport', filterMode);
     if (filterConfidence !== 'all') params.set('certainty', filterConfidence);
     const query = params.toString();
-    const url = '/explore' + (query ? '?' + query : '');
+    const url = basePath + '/explore' + (query ? '?' + query : '');
     if (window.location.pathname + window.location.search !== url) {
       window.history.replaceState(null, '', url);
     }
-  }, [view, tripId, filterFrom, filterTo, filterMode, filterConfidence]);
+  }, [basePath, view, tripId, filterFrom, filterTo, filterMode, filterConfidence]);
 
   function confirmAction(
     title: string,

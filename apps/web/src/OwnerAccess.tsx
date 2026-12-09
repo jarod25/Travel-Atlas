@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { App } from './App';
+import { PublicAtlas } from './PublicAtlas';
+import { accessScreen, adminBasePath } from './access-screen';
 
-type Session = { mode: 'local' | 'owner'; authenticated: boolean };
+type Session = { mode: 'local' | 'owner'; authenticated: boolean; publicView?: boolean };
 
 async function sessionRequest(path: string, token?: string): Promise<Session> {
   const response = await fetch('/api/v1/auth/' + path, {
@@ -31,6 +33,13 @@ export function OwnerAccess() {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pathname, setPathname] = useState(() => window.location.pathname);
+
+  useEffect(() => {
+    const updatePath = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', updatePath);
+    return () => window.removeEventListener('popstate', updatePath);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -64,7 +73,12 @@ export function OwnerAccess() {
     setBusy(true);
     setError('');
     try {
-      setSession(await sessionRequest('logout'));
+      const next = await sessionRequest('logout');
+      if (next.publicView) {
+        window.history.replaceState(null, '', '/');
+        setPathname('/');
+      }
+      setSession(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Logout failed.');
     } finally {
@@ -73,8 +87,10 @@ export function OwnerAccess() {
   }
 
   if (!session) return <p role="status">{error || 'Checking access…'}</p>;
+  const screen = accessScreen(session, pathname);
+  if (screen === 'public') return <PublicAtlas />;
   if (session.mode === 'local') return <App />;
-  if (session.authenticated) {
+  if (screen === 'editor') {
     return (
       <>
         <div>
@@ -83,13 +99,27 @@ export function OwnerAccess() {
           </button>
           {error && <span role="alert">{error}</span>}
         </div>
-        <App />
+        <App basePath={session.publicView ? adminBasePath : ''} />
       </>
     );
   }
   return (
     <main>
       <h1>Travel Atlas — owner access</h1>
+      {session.publicView && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            window.history.replaceState(null, '', '/');
+            setPathname('/');
+            setToken('');
+            setError('');
+          }}
+        >
+          Back to public map
+        </button>
+      )}
       <form onSubmit={(event) => void login(event)}>
         <label>
           Owner token
