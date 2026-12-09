@@ -17,6 +17,7 @@ if (
 const sql = postgres(url, { max: 1 });
 const rounds = 20;
 const perRound = 25;
+const profiles = ['default', 'heap256-semi4', 'heap256-semi8', 'heap256-semi16', 'heap256-semi32'];
 
 async function seed(from, to) {
   // Deterministic synthetic UUIDs and positions, no real travel records.
@@ -96,9 +97,11 @@ async function request(address, path) {
 
 async function run(profile, ids) {
   const env = { ...process.env };
-  if (profile === 'heap256-semi4') {
-    env.NODE_OPTIONS = '--max-old-space-size=256 --max-semi-space-size=4';
-  } else delete env.NODE_OPTIONS;
+  if (profile === 'default') delete env.NODE_OPTIONS;
+  else {
+    const semi = profile.slice('heap256-semi'.length);
+    env.NODE_OPTIONS = '--max-old-space-size=256 --max-semi-space-size=' + semi;
+  }
   const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit', env });
   try {
     const ready = await nextMessage(child);
@@ -188,7 +191,7 @@ try {
   const [ids] = await sql`
     SELECT md5('bench-trip-1')::uuid AS trip, md5('bench-day-1')::uuid AS day
   `;
-  for (const profile of ['default', 'heap256-semi4']) await run(profile, ids);
+  for (const profile of profiles) await run(profile, ids);
 } finally {
   await sql.end();
 }

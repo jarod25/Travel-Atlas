@@ -43,7 +43,7 @@ jobs:
       - run: pnpm --filter @travel-atlas/database build
       - run: pnpm --filter @travel-atlas/api build
       - run: pnpm db:migrate
-      - name: Sample repeated requests and idle RSS in two independent API processes
+      - name: Compare five V8 memory profiles in independent API processes
         run: node tests/benchmarks/soak-profile.mjs | tee soak-profile.jsonl
         shell: bash
       - uses: actions/upload-artifact@v4
