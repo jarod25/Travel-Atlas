@@ -64,6 +64,18 @@ describe('Portable archive validation', () => {
     expect(() => validateArchive(bad)).toThrow('Missing parent');
   });
 
+  it('rejects malformed EWKB and duplicate Trip identities before SQL', () => {
+    const bad = archive();
+    replace(bad, 'places', [{ location: 'not-hex' }]);
+    expect(() => validateArchive(bad)).toThrow('EWKB');
+    replace(bad, 'places', [{ location: null }]);
+    replace(bad, 'trips', [
+      { id: 'same', parent_trip_id: null },
+      { id: 'same', parent_trip_id: null },
+    ]);
+    expect(() => validateArchive(bad)).toThrow('duplicate Trip');
+  });
+
   it('does not claim to preserve media files that cannot be included', () => {
     const bad = archive();
     replace(bad, 'media_assets', [{ id: 'a' }]);

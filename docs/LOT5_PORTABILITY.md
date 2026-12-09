@@ -62,3 +62,11 @@ restore rolls back the entire operation.
 This is an MVP backup/restore CLI, not a migration between arbitrary archive
 versions. Verification does not require a database connection. GeoJSON exchange and its review UI are described in [LOT5_GEOJSON.md](LOT5_GEOJSON.md). Technical
 PostgreSQL backups (pg_dump/pg_restore) remain a separate infrastructure concern.
+
+The export checks media eligibility before collecting the tables. PostgreSQL
+returns no oversized table payload beyond the remaining archive byte budget;
+this limits transfer to the application, not the database's aggregation memory.
+The round-trip integration test also exercises archived days, retired cross-trip
+Legs, historical MultiLineStrings, observation precision and external references.
+A restored archived day can be reopened without silently reconnecting cross-trip
+Legs. Invalid record columns and a target containing only settings are refused.

@@ -182,7 +182,7 @@ async function configureTransaction(db: PostgresJsDatabase) {
   await db.execute(sql`SET LOCAL lock_timeout = '5s'`);
 }
 
-async function snapshot(db: PostgresJsDatabase, table: ArchiveTable) {
+async function snapshot(db: PostgresJsDatabase, table: ArchiveTable, maxBytes = archiveLimit) {
   // Use PostgreSQL's own JSON text to preserve timestamp precision and arbitrary
   // JSONB numbers. Explicit little-endian EWKB preserves exact geometry and SRID.
   const column = geometryColumns[table];
@@ -193,10 +193,15 @@ async function snapshot(db: PostgresJsDatabase, table: ArchiveTable) {
     : sql`to_jsonb(t)`;
   const order = table === 'day_restore_legs' ? sql`t.day_id, t.leg_id` : sql`t.id`;
   const [result] = await db.execute(sql`
-    SELECT count(*)::int AS rows,
-      COALESCE(jsonb_agg(${row} ORDER BY ${order}), '[]'::jsonb)::text AS data
-    FROM ${qualified(table)} t
+    WITH snapshot AS (
+      SELECT count(*)::int AS rows,
+        COALESCE(jsonb_agg(${row} ORDER BY ${order}), '[]'::jsonb)::text AS data
+      FROM ${qualified(table)} t
+    )
+    SELECT rows, CASE WHEN octet_length(data) <= ${maxBytes} THEN data END AS data
+    FROM snapshot
   `);
+  if (result.data === null) throw new ArchiveError('Archive exceeds the 64 MiB limit');
   if (typeof result.data !== 'string') throw new ArchiveError('Could not read ' + table);
   return { rows: Number(result.rows), data: result.data };
 }
@@ -205,6 +210,11 @@ export async function exportArchive(db: PostgresJsDatabase): Promise<PortableArc
   return db.transaction(
     async (tx) => {
       await configureTransaction(tx);
+      // Fail before serializing any other table if the archive cannot include media.
+      const [media] = await tx.execute(sql`
+        SELECT EXISTS(SELECT 1 FROM public.media_assets) AS present
+      `);
+      if (media.present) throw new ArchiveError('Export refused: media files cannot yet be included');
       const manifest: PortableArchive['manifest'] = {
         format: 'travel-atlas',
         version: 1,
@@ -215,10 +225,7 @@ export async function exportArchive(db: PostgresJsDatabase): Promise<PortableArc
       const tables = {} as PortableArchive['tables'];
       let bytes = 0;
       for (const table of archiveTables) {
-        const { rows, data } = await snapshot(tx, table);
-        if (table === 'media_assets' && rows) {
-          throw new ArchiveError('Export refused: media files cannot yet be included');
-        }
+        const { rows, data } = await snapshot(tx, table, archiveLimit - bytes);
         bytes += Buffer.byteLength(data, 'utf8');
         if (bytes > archiveLimit) throw new ArchiveError('Archive exceeds the 64 MiB limit');
         tables[table] = data;
