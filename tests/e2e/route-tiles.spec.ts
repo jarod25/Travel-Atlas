@@ -42,7 +42,7 @@ export class Map {
 test('World map uses filtered vector detail and retains the simplified fallback on failure', async ({
   page,
 }) => {
-  await page.route('**/maplibre-gl.mjs', (route) =>
+  await page.route('**/src/maplibre-loader.ts', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
       headers: { 'Access-Control-Allow-Origin': '*' },
@@ -129,7 +129,7 @@ test('Oversized selected trip uses scoped overview and tiles without losing the 
   page,
 }) => {
   const tripId = '11111111-1111-4111-8111-111111111111';
-  await page.route('**/maplibre-gl.mjs', (route) =>
+  await page.route('**/src/maplibre-loader.ts', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
       headers: { 'Access-Control-Allow-Origin': '*' },
@@ -182,7 +182,7 @@ test('Oversized selected trip uses scoped overview and tiles without losing the 
 test('Tile-only world overview retains route export and does not report an empty atlas', async ({
   page,
 }) => {
-  await page.route('**/maplibre-gl.mjs', (route) =>
+  await page.route('**/src/maplibre-loader.ts', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
       headers: { 'Access-Control-Allow-Origin': '*' },

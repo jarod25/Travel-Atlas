@@ -32,6 +32,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      # Temporary dependency resolution step on this PR only. Review and commit
+      # the generated lockfile, then remove this step before merging.
+      - name: Resolve pinned MapLibre lockfile candidate
+        run: |
+          pnpm install --lockfile-only --ignore-scripts
+          git diff --no-color -- pnpm-lock.yaml
+          git diff --exit-code -- pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: Check formatting
         run: |
