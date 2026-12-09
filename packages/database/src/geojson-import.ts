@@ -388,31 +388,31 @@ export async function confirmGeoJson(
     if (pointWrites.length) {
       await tx.insert(evidence).values(
         pointWrites.map((point) => ({
-        id: point.evidenceId,
-        kind: 'document' as const,
-        description: 'Explicit GeoJSON import',
-        reference: plan.sourceName,
-        metadata: {
-          format: 'GeoJSON',
-          documentSha256: plan.documentSha256,
-          featureIndex: point.index,
-        },
+          id: point.evidenceId,
+          kind: 'document' as const,
+          description: 'Explicit GeoJSON import',
+          reference: plan.sourceName,
+          metadata: {
+            format: 'GeoJSON',
+            documentSha256: plan.documentSha256,
+            featureIndex: point.index,
+          },
         })),
       );
       await tx.insert(places).values(
         pointWrites.map((point) => ({
-        id: point.placeId,
-        name: point.name,
-        location: point.location,
-        locationConfidence: 'unknown' as const,
+          id: point.placeId,
+          name: point.name,
+          location: point.location,
+          locationConfidence: 'unknown' as const,
         })),
       );
       await tx.insert(evidenceLinks).values(
         pointWrites.map((point) => ({
-        evidenceId: point.evidenceId,
-        placeId: point.placeId,
-        fieldName: 'location',
-        confidence: 'unknown' as const,
+          evidenceId: point.evidenceId,
+          placeId: point.placeId,
+          fieldName: 'location',
+          confidence: 'unknown' as const,
         })),
       );
       result.placesCreated = pointWrites.length;
