@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FeatureCollection } from './api';
 import { createGeographicBoundsCalculator } from './map-bounds';
 import type { MapBounds } from './map-bounds';
+import { loadRouteTile, routeTileMinZoom, routeTileProtocol } from './route-tile-transport';
 
 const moduleUrl = 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
 const styleUrl = 'https://tiles.openfreemap.org/styles/liberty';
@@ -9,14 +10,20 @@ const styleUrl = 'https://tiles.openfreemap.org/styles/liberty';
 interface MapSource {
   setData: (data: FeatureCollection) => void;
 }
+type MapEvent = { sourceId?: string; error?: Error };
+
 interface MapInstance {
   on: (
     event: string,
-    layerOrCallback: string | (() => void),
+    layerOrCallback: string | ((event: MapEvent) => void),
     callback?: (event: { features?: Array<{ properties?: Record<string, unknown> }> }) => void,
   ) => void;
   addSource: (name: string, options: unknown) => void;
-  addLayer: (options: unknown) => void;
+  addLayer: (options: unknown, beforeId?: string) => void;
+  getLayer: (name: string) => unknown;
+  removeLayer: (name: string) => void;
+  removeSource: (name: string) => void;
+  setLayerZoomRange: (layer: string, minZoom: number, maxZoom: number) => void;
   getSource: (name: string) => MapSource | undefined;
   remove: () => void;
   resize: () => void;
@@ -24,7 +31,13 @@ interface MapInstance {
   fitBounds: (bounds: [[number, number], [number, number]], options: unknown) => void;
   easeTo: (options: unknown) => void;
 }
-type MapLibrary = { Map: new (options: unknown) => MapInstance };
+type MapLibrary = {
+  Map: new (options: unknown) => MapInstance;
+  addProtocol: (scheme: string, load: typeof loadRouteTile) => void;
+};
+const registeredLibraries = new WeakSet<MapLibrary>();
+const tileSourceId = 'atlas-route-tiles';
+const tileLayerId = 'atlas-route-detail';
 
 export type ColorMode = 'trip' | 'transport';
 const palette = ['#23617c', '#c16a3b', '#3c8765', '#71549b', '#bc5d75', '#b38b36'];
@@ -85,6 +98,7 @@ export function MapCanvas({
   focusKey = 'initial',
   fitData,
   fitBoundsOverride,
+  routeTiles,
 }: {
   data: FeatureCollection;
   label: string;
@@ -93,6 +107,7 @@ export function MapCanvas({
   focusKey?: string;
   fitData?: FeatureCollection;
   fitBoundsOverride?: MapBounds;
+  routeTiles?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
@@ -109,6 +124,8 @@ export function MapCanvas({
   const lastFitted = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [failedTiles, setFailedTiles] = useState<string | null>(null);
+  const activeTileTemplate = useRef<string | undefined>(undefined);
 
   function fitToContent(bounds: MapBounds | null) {
     if (!map.current || !loaded || !ref.current?.clientWidth || !ref.current.clientHeight)
@@ -157,9 +174,52 @@ export function MapCanvas({
   useEffect(() => {
     latestColor.current = colorBy;
     if (map.current && loaded) {
-      map.current.setPaintProperty('atlas-routes', 'line-color', colorExpression(data, colorBy));
+      const color = colorExpression(data, colorBy);
+      map.current.setPaintProperty('atlas-routes', 'line-color', color);
+      if (map.current.getLayer(tileLayerId)) {
+        map.current.setPaintProperty(tileLayerId, 'line-color', color);
+      }
     }
   }, [data, colorBy, loaded]);
+
+  useEffect(() => {
+    const instance = map.current;
+    if (!instance || !loaded || !routeTiles || failedTiles === routeTiles) return;
+    activeTileTemplate.current = routeTiles;
+    instance.addSource(tileSourceId, {
+      type: 'vector',
+      tiles: [routeTiles],
+      minzoom: routeTileMinZoom,
+      maxzoom: 18,
+    });
+    instance.addLayer(
+      {
+        id: tileLayerId,
+        type: 'line',
+        source: tileSourceId,
+        'source-layer': 'routes',
+        minzoom: routeTileMinZoom,
+        paint: {
+          'line-color': colorExpression(latest.current, latestColor.current),
+          'line-width': 4,
+          'line-opacity': 0.85,
+        },
+      },
+      'atlas-proposals',
+    );
+    instance.setLayerZoomRange('atlas-routes', 0, routeTileMinZoom);
+    return () => {
+      activeTileTemplate.current = undefined;
+      if (map.current !== instance) return;
+      instance.setLayerZoomRange('atlas-routes', 0, 24);
+      if (instance.getLayer(tileLayerId)) instance.removeLayer(tileLayerId);
+      if (instance.getSource(tileSourceId)) instance.removeSource(tileSourceId);
+    };
+  }, [routeTiles, data, loaded, failedTiles]);
+
+  useEffect(() => {
+    if (failedTiles && failedTiles !== routeTiles) setFailedTiles(null);
+  }, [routeTiles, failedTiles]);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -172,6 +232,10 @@ export function MapCanvas({
         // MapLibre/tile requests happen client-side and can fail independently of the API.
         const lib = (await import(/* @vite-ignore */ moduleUrl)) as MapLibrary;
         if (cancelled || !ref.current) return;
+        if (!registeredLibraries.has(lib)) {
+          lib.addProtocol(routeTileProtocol, loadRouteTile);
+          registeredLibraries.add(lib);
+        }
         created = new lib.Map({
           container: ref.current,
           style: styleUrl,
@@ -180,7 +244,15 @@ export function MapCanvas({
           attributionControl: true,
         });
         map.current = created;
-        created.on('error', () => {
+        created.on('error', (event) => {
+          if (
+            !cancelled &&
+            activeTileTemplate.current &&
+            (event.sourceId === tileSourceId || event.error?.message.includes('Atlas route tile'))
+          ) {
+            setFailedTiles(activeTileTemplate.current);
+            return;
+          }
           if (!cancelled && !mapReady) {
             setError('Map style could not be loaded. Your timeline remains available.');
           }
@@ -256,7 +328,7 @@ export function MapCanvas({
             },
             paint: { 'text-color': '#ffffff' },
           });
-          function registerSelection(layer: string) {
+          function registerSelection(layer: string, kind?: string) {
             created?.on('click', layer, (event) => {
               const raw = event.features?.[0]?.properties;
               if (!raw || !latestSelect.current) return;
@@ -266,12 +338,14 @@ export function MapCanvas({
                   value === null || value === undefined ? null : String(value),
                 ]),
               );
+              if (kind) properties.kind = kind;
               latestSelect.current(properties);
             });
           }
           registerSelection('atlas-overview-clusters');
           registerSelection('atlas-visits');
           registerSelection('atlas-routes');
+          registerSelection(tileLayerId, 'route');
           setLoaded(true);
         });
       } catch {
@@ -306,6 +380,14 @@ export function MapCanvas({
       {error && (
         <p className="map-hint" role="status">
           {error}
+        </p>
+      )}
+      {routeTiles && failedTiles === routeTiles && (
+        <p className="map-hint" role="status">
+          Detailed route tiles are unavailable. Showing the simplified overview instead.
+          <button type="button" onClick={() => setFailedTiles(null)}>
+            Retry detailed routes
+          </button>
         </p>
       )}
       {data.features.length === 0 && (
