@@ -737,15 +737,27 @@ export function App() {
   }, [selectedLeg?.id]);
   const displayed = useMemo(
     () =>
-      worldOverview ? features : visibleFeatures(features, {
-        tripId,
-        tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
-        fromDate: view === 'explore' ? filterFrom : '',
-        toDate: view === 'explore' ? filterTo : '',
-        transportMode: view === 'explore' ? filterMode : '',
-        confidence: view === 'explore' ? filterConfidence : 'all',
-      }),
-    [features, worldOverview, tripId, trips, view, filterFrom, filterTo, filterMode, filterConfidence],
+      worldOverview
+        ? features
+        : visibleFeatures(features, {
+            tripId,
+            tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
+            fromDate: view === 'explore' ? filterFrom : '',
+            toDate: view === 'explore' ? filterTo : '',
+            transportMode: view === 'explore' ? filterMode : '',
+            confidence: view === 'explore' ? filterConfidence : 'all',
+          }),
+    [
+      features,
+      worldOverview,
+      tripId,
+      trips,
+      view,
+      filterFrom,
+      filterTo,
+      filterMode,
+      filterConfidence,
+    ],
   );
 
   useEffect(
@@ -1455,7 +1467,8 @@ export function App() {
           {worldOverview && (
             <p className="map-filter-note">
               World overview: visit clusters and simplified display routes. Select a trip for
-              original geometry. Export includes all matching original geometry, not just the region.
+              original geometry. Export includes all matching original geometry, not just the
+              region.
               {overviewCell && (
                 <button onClick={() => setOverviewCell(undefined)}>Back to world overview</button>
               )}
@@ -1472,7 +1485,14 @@ export function App() {
             data={displayed}
             label="Interactive world map of saved visits and routes"
             colorBy={colorBy}
-            focusKey={[tripId, filterFrom, filterTo, filterMode, filterConfidence, overviewCell].join(':')}
+            focusKey={[
+              tripId,
+              filterFrom,
+              filterTo,
+              filterMode,
+              filterConfidence,
+              overviewCell,
+            ].join(':')}
             fitBoundsOverride={overviewBounds}
             onSelect={selectExploreFeature}
           />
@@ -1506,7 +1526,13 @@ export function App() {
           <div className="info-strip">
             <span>
               {displayed.features.reduce(
-                (count, feature) => count + (feature.properties.kind === 'visit' ? 1 : feature.properties.kind === 'cluster' ? Number(feature.properties.pointCount) : 0),
+                (count, feature) =>
+                  count +
+                  (feature.properties.kind === 'visit'
+                    ? 1
+                    : feature.properties.kind === 'cluster'
+                      ? Number(feature.properties.pointCount)
+                      : 0),
                 0,
               )}{' '}
               mapped visits
