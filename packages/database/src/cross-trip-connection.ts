@@ -1,3 +1,4 @@
+import { lockTripHierarchy } from './trip-activity-guard.js';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { legs, routeProposals, tripDays, visits } from './schema.js';
@@ -18,6 +19,7 @@ export async function connectTrips(
     return { status: 'invalid', reason: 'Use Connect Days within the same Trip' };
   }
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const parent = await tx.execute(sql`
       WITH RECURSIVE a AS (
         SELECT id, parent_trip_id, is_archived, id AS origin FROM trips
@@ -108,6 +110,7 @@ export async function disconnectTrips(
   revision: number,
 ): Promise<CrossTripResult> {
   return db.transaction(async (tx) => {
+    await lockTripHierarchy(tx);
     const [leg] = await tx.select().from(legs).where(eq(legs.id, legId)).for('update');
     if (!leg || !leg.isCurrent) return { status: 'not_found' };
     if (leg.revision !== revision) return { status: 'conflict', currentRevision: leg.revision };

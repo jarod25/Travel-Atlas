@@ -1,3 +1,4 @@
+import { lockTripHierarchy, tripActivity } from './trip-activity-guard.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { updateTripWithRevision } from './trip-repository.js';
 import { connectAdjacentDays, disconnectAdjacentDays } from './day-connection.js';
@@ -189,27 +190,13 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
       };
       return rows.map((row) => ({ ...row, archivedByParent: archivedByParent(row.id) }));
     },
-    createTrip: async (title, parentTripId = null) => {
-      if (parentTripId) {
-        const [parent] = await db
-          .select({ id: trips.id, isArchived: trips.isArchived })
-          .from(trips)
-          .where(eq(trips.id, parentTripId));
-        if (!parent || parent.isArchived) return null;
-        const archivedAncestors = await db.execute(sql`
-          WITH RECURSIVE lineage AS (
-            SELECT parent_trip_id, is_archived FROM trips WHERE id = ${parentTripId}
-            UNION ALL
-            SELECT t.parent_trip_id, t.is_archived FROM trips t
-            JOIN lineage l ON t.id = l.parent_trip_id
-          )
-          SELECT 1 FROM lineage WHERE is_archived = true LIMIT 1
-        `);
-        if (archivedAncestors.length) return null;
-      }
-      const [trip] = await db.insert(trips).values({ title, parentTripId }).returning();
-      return trip;
-    },
+    createTrip: async (title, parentTripId = null) =>
+      db.transaction(async (tx) => {
+        await lockTripHierarchy(tx);
+        if (parentTripId && (await tripActivity(tx, parentTripId)) !== 'active') return null;
+        const [trip] = await tx.insert(trips).values({ title, parentTripId }).returning();
+        return trip;
+      }),
     getTrip: async (id) => {
       const [trip] = await db.select().from(trips).where(eq(trips.id, id));
       if (!trip) return null;
@@ -253,6 +240,8 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
     },
     createDay: async (id, localDate) =>
       db.transaction(async (tx) => {
+        await lockTripHierarchy(tx);
+        if ((await tripActivity(tx, id)) !== 'active') return null;
         const [trip] = await tx
           .select({ id: trips.id, isArchived: trips.isArchived })
           .from(trips)
@@ -278,6 +267,10 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
       }),
     editDay: (tripId, dayId, revision, localDate) =>
       db.transaction(async (tx) => {
+        await lockTripHierarchy(tx);
+        if ((await tripActivity(tx, tripId)) === 'archived') {
+          return { status: 'archived' as const };
+        }
         const [trip] = await tx
           .select({ isArchived: trips.isArchived })
           .from(trips)
