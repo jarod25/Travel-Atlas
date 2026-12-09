@@ -88,7 +88,10 @@ async function isolated(count, mode, concurrency) {
   try {
     const ready = await nextMessage(child);
     assert.equal(ready.type, 'ready');
-    const path = '/api/v1/explore/geojson' + (mode === 'overview' ? '?overview=true' : '');
+    const path =
+      mode === 'stream'
+        ? '/api/v1/explore/export.geojson'
+        : '/api/v1/explore/geojson' + (mode === 'overview' ? '?overview=true' : '');
     const start = performance.now();
     const responses = await Promise.all(
       Array.from({ length: concurrency }, () => request(ready.address, path, concurrency > 1)),
@@ -152,6 +155,7 @@ try {
     await isolated(count, 'overview', 1);
     // Exact responses are tested only singly to avoid deliberate OOM on CI.
     if (count <= 300000) await isolated(count, 'exact', 1);
+    await isolated(count, 'stream', 1);
     if (count === tiers.at(-1)) {
       for (const concurrency of [2, 4, 8]) await isolated(count, 'overview', concurrency);
     }
