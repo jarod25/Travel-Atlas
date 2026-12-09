@@ -243,9 +243,8 @@ describe('Explore GeoJSON metadata', () => {
         `);
       }
 
-      const abandoned = exportStore
-        .streamExploreExport({ tripId: trip.id })
-        [Symbol.asyncIterator]();
+      const abandonedStream = exportStore.streamExploreExport({ tripId: trip.id });
+      const abandoned = abandonedStream[Symbol.asyncIterator]();
       await abandoned.next();
       await abandoned.next();
       await abandoned.return?.();
