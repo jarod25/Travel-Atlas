@@ -562,12 +562,14 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               SELECT t.id FROM trips t JOIN active_trips a ON t.parent_trip_id = a.id
               WHERE t.is_archived = false
             ), scoped_trips(id) AS (
-              ${tripId
-                ? sql`SELECT id FROM active_trips WHERE id = ${tripId}::uuid
+              ${
+                tripId
+                  ? sql`SELECT id FROM active_trips WHERE id = ${tripId}::uuid
                       UNION ALL
                       SELECT t.id FROM trips t JOIN scoped_trips s ON t.parent_trip_id = s.id
                       WHERE t.is_archived = false`
-                : sql`SELECT id FROM active_trips`}
+                  : sql`SELECT id FROM active_trips`
+              }
             )
           `;
           const points = await tx
