@@ -112,6 +112,18 @@ export interface ExploreOverviewQuery {
   confidence?: string;
 }
 
+/** Direct attachment URL: the browser streams to disk rather than constructing a Blob. */
+export function exploreExportUrl(tripId?: string | null, filters: ExploreOverviewQuery = {}) {
+  const params = new URLSearchParams();
+  if (tripId) params.set('tripId', tripId);
+  for (const key of ['fromDate', 'toDate', 'transportMode', 'confidence'] as const) {
+    const value = filters[key];
+    if (value) params.set(key, value);
+  }
+  const query = params.toString();
+  return prefix + '/explore/export.geojson' + (query ? '?' + query : '');
+}
+
 export interface FeatureCollection {
   type: 'FeatureCollection';
   features: Feature[];
