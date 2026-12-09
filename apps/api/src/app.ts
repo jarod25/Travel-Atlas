@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import { find as findTimeZones } from 'geo-tz';
-import type { AtlasStore } from '@travel-atlas/database';
+import { GeoJsonError, inspectGeoJson } from '@travel-atlas/database';
+import type { AtlasStore, GeoJsonRequest } from '@travel-atlas/database';
 
 const uuid = { type: 'string', format: 'uuid' } as const;
 const nonblank = { type: 'string', minLength: 1, maxLength: 200 } as const;
@@ -1086,6 +1087,90 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       if (!store.createGeocodedPlace) return reply.code(503).send({ error: 'Not available' });
       const place = await store.createGeocodedPlace(name, [lon, lat], request.body.externalId);
       return reply.code(201).send(place);
+    },
+  );
+  const importBody = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['sourceName', 'document', 'pointIndexes'],
+    properties: {
+      sourceName: nonblank,
+      document: {},
+      pointIndexes: {
+        type: 'array',
+        maxItems: 250,
+        items: { type: 'integer', minimum: 0, maximum: 249 },
+      },
+      lineIndex: { type: 'integer', minimum: 0, maximum: 249 },
+      legId: uuid,
+      legRevision: { type: 'integer', minimum: 1 },
+      allowDistinct: { type: 'boolean' },
+    },
+  } as const;
+  const importLimit = 3 * 1024 * 1024;
+  app.post<{ Body: { document: unknown } }>(
+    '/api/v1/geojson/inspect',
+    {
+      bodyLimit: importLimit,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['document'],
+          additionalProperties: false,
+          properties: { document: {} },
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        return inspectGeoJson(request.body.document);
+      } catch (error) {
+        if (error instanceof GeoJsonError) {
+          return reply.code(error.status).send({ error: error.message });
+        }
+        throw error;
+      }
+    },
+  );
+  app.post<{ Body: GeoJsonRequest }>(
+    '/api/v1/geojson/analyze',
+    { bodyLimit: importLimit, schema: { body: importBody } },
+    async (request, reply) => {
+      try {
+        return await store.analyzeGeoJson(request.body);
+      } catch (error) {
+        if (error instanceof GeoJsonError) {
+          return reply.code(error.status).send({ error: error.message });
+        }
+        throw error;
+      }
+    },
+  );
+  app.post<{ Body: GeoJsonRequest & { reviewToken: string } }>(
+    '/api/v1/geojson/confirm',
+    {
+      bodyLimit: importLimit,
+      schema: {
+        body: {
+          ...importBody,
+          required: [...importBody.required, 'reviewToken'],
+          properties: {
+            ...importBody.properties,
+            reviewToken: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const { reviewToken, ...input } = request.body;
+        return await store.confirmGeoJson(input, reviewToken);
+      } catch (error) {
+        if (error instanceof GeoJsonError) {
+          return reply.code(error.status).send({ error: error.message });
+        }
+        throw error;
+      }
     },
   );
   app.get('/api/v1/explore/geojson', async () => store.getExplore());

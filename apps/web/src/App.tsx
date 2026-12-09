@@ -21,6 +21,7 @@ import { describeLegDuration } from './time-zones';
 import { resolveTripPeriod } from './trip-period';
 import { RouteReview } from './RouteReview';
 import { GeocodeSearch } from './GeocodeSearch';
+import { GeoJsonTools } from './GeoJsonTools';
 
 type View = 'explore' | 'trips' | 'editor';
 type MobilePanel = 'timeline' | 'map';
@@ -1351,6 +1352,7 @@ export function App() {
               Clear filters
             </button>
           </div>
+          <GeoJsonTools exportFeatures={displayed} onImported={loadExplore} />
           {filterMode && (
             <p className="map-filter-note">
               Transport filters show saved route geometries only. Visits without a route are not
@@ -2315,6 +2317,20 @@ export function App() {
                       <button disabled={pending || dayReadOnly} onClick={() => void saveLeg()}>
                         Save Leg
                       </button>
+                      <GeoJsonTools
+                        key={selectedLeg.id}
+                        leg={selectedLeg}
+                        disabled={pending || dayReadOnly || legDraftDirty}
+                        onImported={async () => {
+                          if (tripId && dayId) {
+                            await Promise.all([
+                              loadTimeline(tripId, dayId),
+                              loadExplore(),
+                              loadTrips(),
+                            ]);
+                          }
+                        }}
+                      />
                       <RouteReview
                         key={selectedLeg.id + ':' + selectedLeg.revision}
                         leg={selectedLeg}

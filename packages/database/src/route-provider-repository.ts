@@ -65,7 +65,7 @@ export async function routeInput(db: PostgresJsDatabase, id: string): Promise<Ro
   };
 }
 
-async function lockEndpoints(db: PostgresJsDatabase, id: string) {
+export async function lockEndpoints(db: PostgresJsDatabase, id: string) {
   // Match the hierarchy/day/visit lock order used by timeline mutations.
   // Provider I/O is finished before taking any database locks.
   await db.execute(sql`
@@ -155,10 +155,17 @@ export async function listRoutes(db: PostgresJsDatabase, id: string) {
   const versions = await db.execute(sql`
     SELECT rv.id, rv.version_number AS "versionNumber", rv.provider, rv.confidence, rv.origin,
       rv.distance_meters AS "distanceMeters", ST_AsGeoJSON(rv.geometry)::json AS geometry,
-      (rv.geometry IS NOT NULL AND ${input !== null} AND EXISTS (
-        SELECT 1 FROM route_proposals p
-        WHERE p.leg_id = rv.leg_id AND p.accepted_route_version_id = rv.id
-          AND p.status = 'accepted' AND p.parameters->'input' = ${JSON.stringify(input)}::jsonb
+      (rv.geometry IS NOT NULL AND ${input !== null} AND (
+        EXISTS (
+          SELECT 1 FROM route_proposals p
+          WHERE p.leg_id = rv.leg_id AND p.accepted_route_version_id = rv.id
+            AND p.status = 'accepted' AND p.parameters->'input' = ${JSON.stringify(input)}::jsonb
+        ) OR (rv.provider = 'geojson-import' AND EXISTS (
+          SELECT 1 FROM evidence_links el JOIN evidence e ON e.id = el.evidence_id
+          WHERE el.route_version_id = rv.id AND el.field_name = 'geometry'
+            AND e.metadata->>'format' = 'GeoJSON'
+            AND e.metadata->'input' = ${JSON.stringify(input)}::jsonb
+        ))
       )) AS "canSelect"
     FROM route_versions rv WHERE rv.leg_id = ${id} ORDER BY rv.version_number DESC
   `);
@@ -240,11 +247,20 @@ export async function selectRouteVersion(
     if (!input) return { status: 'stale' };
     const [compatible] = await tx.execute(sql`
       SELECT EXISTS (
-        SELECT 1 FROM route_proposals p
-        JOIN route_versions rv ON rv.id = p.accepted_route_version_id
-        WHERE p.leg_id = ${id} AND rv.id = ${versionId}
-          AND rv.geometry IS NOT NULL AND p.status = 'accepted'
-          AND p.parameters->'input' = ${JSON.stringify(input)}::jsonb
+        SELECT 1 FROM route_versions rv
+        WHERE rv.leg_id = ${id} AND rv.id = ${versionId} AND rv.geometry IS NOT NULL
+          AND (
+            EXISTS (
+              SELECT 1 FROM route_proposals p
+              WHERE p.leg_id = rv.leg_id AND p.accepted_route_version_id = rv.id
+                AND p.status = 'accepted' AND p.parameters->'input' = ${JSON.stringify(input)}::jsonb
+            ) OR (rv.provider = 'geojson-import' AND EXISTS (
+              SELECT 1 FROM evidence_links el JOIN evidence e ON e.id = el.evidence_id
+              WHERE el.route_version_id = rv.id AND el.field_name = 'geometry'
+                AND e.metadata->>'format' = 'GeoJSON'
+                AND e.metadata->'input' = ${JSON.stringify(input)}::jsonb
+            ))
+          )
       ) AS matches
     `);
     if (compatible.matches !== true) return { status: 'stale' };

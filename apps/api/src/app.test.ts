@@ -9,6 +9,12 @@ const visitId = '33333333-3333-4333-8333-333333333333';
 
 function stub(): AtlasStore {
   return {
+    analyzeGeoJson: async () => {
+      throw new Error('Unexpected import analysis');
+    },
+    confirmGeoJson: async () => {
+      throw new Error('Unexpected import confirmation');
+    },
     routeInput: async () => null,
     listRoutes: async () => null,
     selectRouteVersion: async () => ({ status: 'missing' }),
@@ -547,6 +553,34 @@ describe('Historical route selection', () => {
       });
       expect(stale.statusCode).toBe(412);
       expect(stale.headers.etag).toBe('"2"');
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('GeoJSON import API', () => {
+  it('inspects valid geometry without touching persistent data', async () => {
+    const app = buildApp(stub());
+    try {
+      const document = {
+        type: 'Feature',
+        properties: null,
+        geometry: { type: 'Point', coordinates: [0, 0] },
+      };
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/geojson/inspect',
+        payload: { document },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()[0]).toMatchObject({ kind: 'point', geometry: document.geometry });
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/api/v1/geojson/inspect',
+        payload: { document: {} },
+      });
+      expect(invalid.statusCode).toBe(422);
     } finally {
       await app.close();
     }

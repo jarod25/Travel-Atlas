@@ -108,6 +108,47 @@ export interface FeatureCollection {
   type: 'FeatureCollection';
   features: Feature[];
 }
+export interface ImportFeature {
+  index: number;
+  name: string | null;
+  kind: 'point' | 'route' | 'unsupported' | 'invalid';
+  geometry: Feature['geometry'] | null;
+  coordinateCount: number;
+  reason?: string;
+}
+export interface GeoJsonRequest {
+  sourceName: string;
+  document: unknown;
+  pointIndexes: number[];
+  lineIndex?: number;
+  legId?: string;
+  legRevision?: number;
+  allowDistinct: boolean;
+}
+export interface GeoJsonPlan {
+  token: string;
+  items: {
+    index: number;
+    kind: 'point' | 'route';
+    status: 'create' | 'duplicate' | 'conflict';
+    name: string | null;
+    reason: string;
+  }[];
+  createCount: number;
+  duplicateCount: number;
+  conflictCount: number;
+  target: {
+    from: [number, number];
+    to: [number, number];
+    transportMode: string;
+  } | null;
+}
+export interface GeoJsonResult {
+  placesCreated: number;
+  routesCreated: number;
+  duplicatesSkipped: number;
+  selectedVersionId: string | null;
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(prefix + path, {
@@ -131,6 +172,10 @@ function post<T>(path: string, payload: unknown) {
   return request<T>(path, { method: 'POST', body: JSON.stringify(payload) });
 }
 export const atlasApi = {
+  inspectGeoJson: (document: unknown) => post<ImportFeature[]>('/geojson/inspect', { document }),
+  analyzeGeoJson: (input: GeoJsonRequest) => post<GeoJsonPlan>('/geojson/analyze', input),
+  confirmGeoJson: (input: GeoJsonRequest, reviewToken: string) =>
+    post<GeoJsonResult>('/geojson/confirm', { ...input, reviewToken }),
   routes: (id: string) => request<RouteList>(`/legs/${id}/routes`),
   selectRoute: (id: string, revision: number, versionId: string) =>
     request<unknown>(`/legs/${id}/selected-route`, {
