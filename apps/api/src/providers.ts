@@ -12,6 +12,32 @@ export class ProviderError extends Error {
 type ProviderConfig = { valhalla: string; rail: string; photon: string };
 export type RailProfile = 'non_tgv' | 'tgv_all';
 
+const maxRouteBytes = 16 * 1024 * 1024;
+const maxSearchBytes = 256 * 1024;
+
+async function readProviderJson(response: Response, maxBytes: number): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new ProviderError('Provider returned an empty response');
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) throw new ProviderError('Geographic provider response is too large');
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
@@ -103,9 +129,12 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
         },
       });
       if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         throw new ProviderError('Geographic provider HTTP ' + response.status);
       }
-      return object(await response.json());
+      return object(
+        await readProviderJson(response, path === 'api' ? maxSearchBytes : maxRouteBytes),
+      );
     } catch (cause) {
       if (cause instanceof ProviderError) throw cause;
       if (
