@@ -560,6 +560,16 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
     getExplore: async () =>
       db.transaction(
         async (tx) => {
+          // Traverse the active hierarchy once per query, not once per Visit/Leg.
+          // A child under any archived ancestor is unreachable from active roots.
+          const activeTrips = sql`
+            WITH RECURSIVE active_trips(id) AS (
+              SELECT id FROM trips WHERE parent_trip_id IS NULL AND is_archived = false
+              UNION ALL
+              SELECT t.id FROM trips t JOIN active_trips a ON t.parent_trip_id = a.id
+              WHERE t.is_archived = false
+            )
+          `;
           const points = await tx
             .select({
               visitId: visits.id,
@@ -579,12 +589,13 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               and(
                 eq(visits.isArchived, false),
                 eq(trips.isArchived, false),
-                sql`NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = ${visits.tripId} UNION ALL SELECT t.parent_trip_id, t.is_archived FROM trips t JOIN ancestors a ON t.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived = true)`,
+                sql`${visits.tripId} IN (${activeTrips} SELECT id FROM active_trips)`,
                 eq(tripDays.isArchived, false),
                 sql`${places.location} IS NOT NULL`,
               ),
             );
           const routes = await tx.execute(sql`
+            ${activeTrips}
             SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
           l.transport_mode, l.movement_confidence,
               td.id AS day_id, td.local_date::text AS local_date,
@@ -596,8 +607,8 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               JOIN trip_days td2 ON td2.id = v2.trip_day_id
           JOIN trips t ON t.id = l.trip_id
             WHERE l.is_current = true AND t.is_archived = false
-          AND NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = v.trip_id UNION ALL SELECT p.parent_trip_id, p.is_archived FROM trips p JOIN ancestors a ON p.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived)
-              AND NOT EXISTS (WITH RECURSIVE ancestors AS (SELECT parent_trip_id, is_archived FROM trips WHERE id = v2.trip_id UNION ALL SELECT p.parent_trip_id, p.is_archived FROM trips p JOIN ancestors a ON p.id = a.parent_trip_id) SELECT 1 FROM ancestors WHERE is_archived)
+          AND v.trip_id IN (SELECT id FROM active_trips)
+              AND v2.trip_id IN (SELECT id FROM active_trips)
           AND td.is_archived = false AND td2.is_archived = false
               AND v.is_archived = false AND v2.is_archived = false
           AND rv.geometry IS NOT NULL
