@@ -34,10 +34,12 @@ function open(databaseUrl, providers, buildApp) {
   const store = createAtlasStore(databaseUrl);
   const app = buildApp(store, providers);
   return {
-    async call(method, path, payload, headers = {}) {
+    async call(method, path, payload, headers = {}, expectedStatus) {
       const result = await app.inject({ method, url: '/api/v1' + path, payload, headers });
       assert.ok(
-        result.statusCode >= 200 && result.statusCode < 300,
+        expectedStatus === undefined
+          ? result.statusCode >= 200 && result.statusCode < 300
+          : result.statusCode === expectedStatus,
         method + ' ' + path + ': ' + result.statusCode + ' ' + result.body,
       );
       return result.json();
@@ -52,12 +54,21 @@ function open(databaseUrl, providers, buildApp) {
   };
 }
 
-async function routeLeg(call, leg, mode) {
+async function routeLeg(call, leg, mode, expectFailure = false) {
   const path = '/legs/' + leg.id;
   await call('PATCH', path, { transportMode: mode }, { 'If-Match': '"' + leg.revision + '"' });
-  const proposal = await call('POST', path + '/route-proposals', {
-    ...(mode === 'train' ? { railProfile: 'tgv_all' } : {}),
-  });
+  const parameters = mode === 'train' ? { railProfile: 'tgv_all' } : {};
+  if (expectFailure) {
+    // Only enabled by the synthetic acceptance test; no retries against live services.
+    await call('POST', path + '/route-proposals', parameters, {}, 502);
+    const failed = await call('GET', path + '/routes');
+    assert.equal(failed.versions.length, 0);
+    assert.equal(failed.proposals.length, 0);
+    assert.equal(failed.selectedVersionId, null);
+    const map = await call('GET', '/explore/geojson');
+    assert.equal(map.features.filter((feature) => feature.properties.kind === 'route').length, 0);
+  }
+  const proposal = await call('POST', path + '/route-proposals', parameters);
   const routes = await call('GET', path + '/routes');
   assert.equal(routes.versions.length, 0);
   assert.equal(routes.proposals.length, 1);
@@ -88,6 +99,7 @@ export async function runDay0Scenario({
   providers,
   buildApp,
   log = () => {},
+  expectFirstRailFailure = false,
 }) {
   assert.ok(databaseUrl && restoreUrl, 'Two disposable database URLs are required');
   assert.notEqual(databaseUrl, restoreUrl);
@@ -131,7 +143,7 @@ export async function runDay0Scenario({
       assert.ok(leg, 'Missing expected Leg');
       return leg;
     };
-    const first = await routeLeg(call, findLeg(0, 1), 'train');
+    const first = await routeLeg(call, findLeg(0, 1), 'train', expectFirstRailFailure);
     log('Belfort–Strasbourg: calculated and persisted pending proposal');
     const second = await routeLeg(call, findLeg(3, 4), 'train');
     log('Strasbourg–CDG: calculated and persisted pending proposal');

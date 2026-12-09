@@ -64,3 +64,7 @@ Android or Windows UI acceptance.
   device, keyboard and touch navigation, narrow widths and reload behavior.
 - Verify a real backup/restore on a separate copy before migrating personal data.
 - Keep private files, actual journey details and credentials out of the repository.
+
+The synthetic acceptance additionally injects one rail HTTP 503 response, checks
+that no route or proposal was persisted or displayed, then explicitly retries
+with a successful mock. The live scenario does not enable this retry path.

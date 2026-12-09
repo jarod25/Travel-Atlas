@@ -61,6 +61,7 @@ function polyline(points: { lon: number; lat: number }[]) {
 
 it('runs the Day 0 API, restart and restore workflow without public network calls', async () => {
   const calls: string[] = [];
+  let failFirstRail = true;
   const providers = createProviders(
     {
       rail: 'https://rail.invalid/',
@@ -73,6 +74,10 @@ it('runs the Day 0 API, restart and restore workflow without public network call
       if (parsed.hostname === 'rail.invalid') {
         expect(new Headers(init?.headers).get('User-Agent')).toContain('Travel-Atlas');
         expect(parsed.searchParams.get('profile')).toBe('tgv_all');
+        if (failFirstRail) {
+          failFirstRail = false;
+          return new Response(null, { status: 503 });
+        }
         const coordinates = parsed.searchParams.getAll('point').map((point) => {
           const [lat, lon] = point.split(',').map(Number);
           return [lon, lat];
@@ -103,8 +108,15 @@ it('runs the Day 0 API, restart and restore workflow without public network call
     restoreUrl: connection(restoreName),
     providers,
     buildApp,
+    expectFirstRailFailure: true,
   });
-  expect(calls).toEqual(['rail.invalid', 'rail.invalid', 'road.invalid', 'geo.invalid']);
+  expect(calls).toEqual([
+    'rail.invalid',
+    'rail.invalid',
+    'rail.invalid',
+    'road.invalid',
+    'geo.invalid',
+  ]);
   expect(manifest.tables.find((table: { name: string }) => table.name === 'visits')?.rows).toBe(8);
   expect(
     manifest.tables.find((table: { name: string }) => table.name === 'route_versions')?.rows,
@@ -117,7 +129,7 @@ it('runs the Day 0 API, restart and restore workflow without public network call
       buildApp,
     }),
   ).rejects.toThrow('must be empty');
-  expect(calls).toHaveLength(4);
+  expect(calls).toHaveLength(5);
   await expect(
     runDay0Scenario({
       databaseUrl: url,
@@ -126,5 +138,5 @@ it('runs the Day 0 API, restart and restore workflow without public network call
       buildApp,
     }),
   ).rejects.toThrow('Only named disposable databases');
-  expect(calls).toHaveLength(4);
+  expect(calls).toHaveLength(5);
 }, 60000);
