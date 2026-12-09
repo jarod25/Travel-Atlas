@@ -16,7 +16,10 @@ interface MapInstance {
   on: (
     event: string,
     layerOrCallback: string | ((event: MapEvent) => void),
-    callback?: (event: { features?: Array<{ properties?: Record<string, unknown> }> }) => void,
+    callback?: (event: {
+      features?: Array<{ properties?: Record<string, unknown> }>;
+      lngLat?: { lng: number; lat: number };
+    }) => void,
   ) => void;
   addSource: (name: string, options: unknown) => void;
   addLayer: (options: unknown, beforeId?: string) => void;
@@ -38,6 +41,10 @@ type MapLibrary = {
 const registeredLibraries = new WeakSet<MapLibrary>();
 const tileSourceId = 'atlas-route-tiles';
 const tileLayerId = 'atlas-route-detail';
+const tileVisitId = 'atlas-visit-detail';
+const tileClusterId = 'atlas-cluster-detail';
+const tileCountId = 'atlas-count-detail';
+const overviewPointLayers = ['atlas-visits', 'atlas-overview-clusters', 'atlas-overview-counts'];
 
 export type ColorMode = 'trip' | 'transport';
 const palette = ['#23617c', '#c16a3b', '#3c8765', '#71549b', '#bc5d75', '#b38b36'];
@@ -207,12 +214,61 @@ export function MapCanvas({
       },
       'atlas-proposals',
     );
+    const withVisits = new URLSearchParams(routeTiles.split('?')[1]).get('includeVisits') === 'true';
+    if (withVisits) {
+      instance.addLayer({
+        id: tileVisitId,
+        source: tileSourceId,
+        'source-layer': 'visits',
+        type: 'circle',
+        filter: ['==', ['get', 'kind'], 'visit'],
+        minzoom: routeTileMinZoom,
+        paint: {
+          'circle-radius': 6,
+          'circle-color': '#2677a3',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+      instance.addLayer({
+        id: tileClusterId,
+        source: tileSourceId,
+        'source-layer': 'visits',
+        type: 'circle',
+        filter: ['==', ['get', 'kind'], 'cluster'],
+        minzoom: routeTileMinZoom,
+        paint: {
+          'circle-radius': ['step', ['to-number', ['get', 'pointCount']], 15, 100, 20, 1000, 26],
+          'circle-color': '#23617c',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+      instance.addLayer({
+        id: tileCountId,
+        source: tileSourceId,
+        'source-layer': 'visits',
+        type: 'symbol',
+        filter: ['==', ['get', 'kind'], 'cluster'],
+        minzoom: routeTileMinZoom,
+        layout: {
+          'text-field': ['get', 'pointCount'],
+          'text-size': 11,
+          'text-allow-overlap': true,
+        },
+        paint: { 'text-color': '#ffffff' },
+      });
+      for (const layer of overviewPointLayers) instance.setLayerZoomRange(layer, 0, routeTileMinZoom);
+    }
     instance.setLayerZoomRange('atlas-routes', 0, routeTileMinZoom);
     return () => {
       activeTileTemplate.current = undefined;
       if (map.current !== instance) return;
       instance.setLayerZoomRange('atlas-routes', 0, 24);
-      if (instance.getLayer(tileLayerId)) instance.removeLayer(tileLayerId);
+      for (const layer of overviewPointLayers) instance.setLayerZoomRange(layer, 0, 24);
+      for (const layer of [tileCountId, tileClusterId, tileVisitId, tileLayerId]) {
+        if (instance.getLayer(layer)) instance.removeLayer(layer);
+      }
       if (instance.getSource(tileSourceId)) instance.removeSource(tileSourceId);
     };
   }, [routeTiles, data, loaded, failedTiles]);
@@ -339,6 +395,16 @@ export function MapCanvas({
                 ]),
               );
               if (kind) properties.kind = kind;
+              if (layer === tileClusterId && event.lngLat) {
+                const zoom = Number(properties.tileZoom);
+                if (Number.isInteger(zoom) && zoom >= routeTileMinZoom && zoom < 18) {
+                  created?.easeTo({
+                    center: [event.lngLat.lng, event.lngLat.lat],
+                    zoom: Math.min(18, zoom + 2),
+                    duration: 450,
+                  });
+                }
+              }
               latestSelect.current(properties);
             });
           }
@@ -346,6 +412,8 @@ export function MapCanvas({
           registerSelection('atlas-visits');
           registerSelection('atlas-routes');
           registerSelection(tileLayerId, 'route');
+          registerSelection(tileVisitId, 'visit');
+          registerSelection(tileClusterId, 'cluster');
           setLoaded(true);
         });
       } catch {
