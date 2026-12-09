@@ -113,3 +113,16 @@ describe('Exact GeoJSON attachment URL', () => {
     );
   });
 });
+
+describe('Native archive upload', () => {
+  it('sends the original file object rather than parsing and reserializing JSON', async () => {
+    const file = new Blob(['{ "manifest": {} }'], { type: 'application/json' });
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ version: 1 }));
+    await createAtlasApi(transport).verifyArchiveFile(file);
+    expect(transport).toHaveBeenCalledWith('/api/v1/archives/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: file,
+    });
+  });
+});

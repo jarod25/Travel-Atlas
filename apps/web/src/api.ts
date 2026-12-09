@@ -235,6 +235,8 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
   return {
     exportArchive: () => request<unknown>('/archives/native', { cache: 'no-store' }),
     verifyArchive: (document: unknown) => post<ArchiveManifest>('/archives/verify', document),
+    verifyArchiveFile: (file: Blob) =>
+      request<ArchiveManifest>('/archives/verify', { method: 'POST', body: file }),
     inspectGeoJson: (document: unknown) => post<ImportFeature[]>('/geojson/inspect', { document }),
     analyzeGeoJson: (input: GeoJsonRequest) => post<GeoJsonPlan>('/geojson/analyze', input),
     confirmGeoJson: (input: GeoJsonRequest, reviewToken: string) =>
