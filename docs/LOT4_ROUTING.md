@@ -8,6 +8,8 @@ searches. CI uses a local synthetic HTTP provider for the browser tests; no real
 - Valhalla: walking, hiking, bicycle, car and taxi. Native JSON responses are
   decoded as polyline6, then validated; malformed geometry is rejected.
 - OpenRailRouting: conventional rail or explicitly selected TGV profile.
+  Requests identify Travel Atlas truthfully with its own User-Agent.
+  An upstream refusal is reported without automatic retries or browser impersonation.
 - Photon: explicit search candidates; accepting creates a reusable Place with
   estimated coordinates, not a confirmed Visit. When Photon supplies an OSM
   identity, it is preserved as a Place external reference and reused without

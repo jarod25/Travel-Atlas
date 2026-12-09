@@ -57,10 +57,11 @@ async function route(label, from, to, transportMode) {
   console.log(label + ': live request, persistent proposal and acceptance passed');
 }
 
-// Public station coordinates retained from the earlier feasibility fixture.
+// Public station coordinates: corrected Belfort point validated by the user
+// in the provider browser response on 2026-12-09; not a historical GPS record.
 // Walking coordinates are the documented Valhalla API example (Manhattan).
 const cases = [
-  ['Belfort-Montbeliard TGV to Strasbourg', [6.8961, 47.6008], [7.7343, 48.5852], 'train'],
+  ['Belfort-Montbeliard TGV to Strasbourg', [6.89755, 47.58587], [7.7343, 48.5852], 'train'],
   ['Strasbourg to CDG 2 TGV', [7.7343, 48.5852], [2.5716, 49.0045], 'train'],
   ['Valhalla pedestrian sample', [-73.991379, 40.73093], [-73.991562, 40.749706], 'walking'],
 ];

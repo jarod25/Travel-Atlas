@@ -48,3 +48,20 @@ be selected again under the Leg revision lock. Unproven or obsolete versions
 remain in history but cannot be selected as a new current route. Route
 operations now acknowledge successful saves using the same notification
 system as the Lot 3 editor.
+
+## User-side diagnostics, 2026-12-09
+
+The user reproduced an Apache HTML HTTP 403 with Node.js using the old
+Belfort test coordinates and the original headers. Browser requests reached
+GraphHopper, which rejected the old Belfort point and returned a route for
+Strasbourg to CDG. After correcting Belfort to [6.89755, 47.58587], the
+browser returned 151007.316 m. A Node.js Strasbourg-CDG request explicitly
+identifying Travel Atlas in User-Agent returned HTTP 200 and 418081.182 m.
+Photon also returned HTTP 200 from Node.js with the original headers.
+
+This demonstrates local API access, but does not isolate the User-Agent
+as the sole cause of the earlier 403 (the route also differed), establish
+public-instance usage permission, or verify end-to-end application access
+from GitHub Actions. Keep real calls opt-in, without automatic retries,
+and retain synthetic CI. The corrected coordinates are a public test
+fixture; the calculated routes remain estimates.
