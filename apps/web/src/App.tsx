@@ -15,7 +15,7 @@ import type {
 } from './api';
 import { MapCanvas } from './MapCanvas';
 import type { ColorMode } from './MapCanvas';
-import { emptyFeatures, visibleFeatures } from './map-data';
+import { descendantTripIds, emptyFeatures, visibleFeatures } from './map-data';
 import { describeLeg, describeLegTimes } from './leg-display';
 import { describeLegDuration } from './time-zones';
 import { resolveTripPeriod } from './trip-period';
@@ -684,22 +684,7 @@ export function App() {
     () =>
       visibleFeatures(features, {
         tripId,
-        tripIds: tripId
-          ? (() => {
-              const ids = new Set([tripId]);
-              let changed = true;
-              while (changed) {
-                changed = false;
-                for (const trip of trips) {
-                  if (trip.parentTripId && ids.has(trip.parentTripId) && !ids.has(trip.id)) {
-                    ids.add(trip.id);
-                    changed = true;
-                  }
-                }
-              }
-              return [...ids];
-            })()
-          : undefined,
+        tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
         fromDate: view === 'explore' ? filterFrom : '',
         toDate: view === 'explore' ? filterTo : '',
         transportMode: view === 'explore' ? filterMode : '',
@@ -719,9 +704,11 @@ export function App() {
   );
   const activePreview =
     view === 'editor' && routePreview?.properties.legId === selectedLegId ? routePreview : null;
-  const editorFeatures = activePreview
-    ? { ...displayed, features: [...displayed.features, activePreview] }
-    : displayed;
+  const editorFeatures = useMemo(
+    () =>
+      activePreview ? { ...displayed, features: [...displayed.features, activePreview] } : displayed,
+    [displayed, activePreview],
+  );
   const mapFocusKey = [tripId, dayId, selectedVisitId, selectedLegId, Boolean(activePreview)].join(
     ':',
   );
