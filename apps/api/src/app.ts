@@ -1209,6 +1209,18 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       }
     },
   );
-  app.get('/api/v1/explore/geojson', async () => store.getExplore());
+  app.get<{ Querystring: { tripId?: string } }>(
+    '/api/v1/explore/geojson',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { tripId: uuid },
+        },
+      },
+    },
+    async (request) => store.getExplore(request.query.tripId),
+  );
   return app;
 }
