@@ -1497,7 +1497,7 @@ export function App() {
             fitBoundsOverride={overviewBounds}
             routeTiles={
               worldOverview && !overviewCell && loadedMap?.key === mapKey && scope.overview
-                ? routeTileTemplate(scope.overview)
+                ? routeTileTemplate(scope.overview, true)
                 : undefined
             }
             onSelect={selectExploreFeature}
