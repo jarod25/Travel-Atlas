@@ -127,7 +127,11 @@ test('A saved import is not reported as failed when refreshing Explore fails', a
   await dialog.getByRole('button', { name: 'Review selected features' }).click();
   await expect(dialog.getByText('1 new · 0 duplicate(s) skipped · 0 conflict(s)')).toBeVisible();
   await page.route('**/api/v1/explore/geojson', (route) =>
-    route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Synthetic outage"}' }),
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: '{"error":"Synthetic outage"}',
+    }),
   );
   await dialog.getByRole('button', { name: 'Confirm GeoJSON import' }).click();
   await expect(dialog.getByText('Import saved', { exact: true })).toBeVisible();

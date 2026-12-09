@@ -221,7 +221,8 @@ export function GeoJsonTools({
                       Feature {feature.index + 1}: {feature.name ?? feature.kind}
                     </strong>
                     <small>
-                      {feature.geometry?.type ?? feature.kind} · {feature.coordinateCount} coordinates
+                      {feature.geometry?.type ?? feature.kind} · {feature.coordinateCount}{' '}
+                      coordinates
                     </small>
                     {feature.kind === 'point' && (
                       <label>
@@ -327,7 +328,11 @@ export function GeoJsonTools({
               )}
               <button
                 disabled={
-                  busy || disabled || staleTarget || plan.conflictCount > 0 || plan.createCount === 0
+                  busy ||
+                  disabled ||
+                  staleTarget ||
+                  plan.conflictCount > 0 ||
+                  plan.createCount === 0
                 }
                 onClick={confirm}
               >
@@ -344,7 +349,9 @@ export function GeoJsonTools({
               </p>
               {refreshError && (
                 <>
-                  <p role="alert">Import saved, but the view could not refresh. Do not import again.</p>
+                  <p role="alert">
+                    Import saved, but the view could not refresh. Do not import again.
+                  </p>
                   <button
                     disabled={busy}
                     onClick={() =>
