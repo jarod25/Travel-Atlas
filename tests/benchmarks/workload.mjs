@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
+import { createWriteStream, openAsBlob } from 'node:fs';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 import { performance } from 'node:perf_hooks';
 import postgres from 'postgres';
 
@@ -14,7 +20,11 @@ if (
 ) {
   throw new Error('Require ATLAS_BENCH_DISPOSABLE=1 and local atlas_benchmark database');
 }
-const tiers = process.argv.slice(2).map(Number);
+const archiveProfiles = process.argv.includes('--archive-profiles');
+const tiers = process.argv
+  .slice(2)
+  .filter((arg) => arg !== '--archive-profiles')
+  .map(Number);
 if (
   !tiers.length ||
   tiers.some(
@@ -152,6 +162,86 @@ async function measureArchiveIsolated(count) {
   }
 }
 
+async function archiveProfileRequest(profile, count, operation, filename) {
+  const env = { ...process.env };
+  if (profile === 'heap256-semi4') {
+    env.NODE_OPTIONS = '--max-old-space-size=256 --max-semi-space-size=4';
+  } else {
+    delete env.NODE_OPTIONS;
+  }
+  const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit', env });
+  try {
+    const ready = await nextMessage(child);
+    assert.equal(ready.type, 'ready');
+    const start = performance.now();
+    const response =
+      operation === 'export'
+        ? await fetch(ready.address + '/api/v1/archives/native', {
+            signal: AbortSignal.timeout(120000),
+          })
+        : await fetch(ready.address + '/api/v1/archives/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: await openAsBlob(filename),
+            signal: AbortSignal.timeout(120000),
+          });
+    let bytes;
+    if (operation === 'export' && response.status === 200) {
+      await pipeline(Readable.fromWeb(response.body), createWriteStream(filename, { mode: 0o600 }));
+      bytes = (await stat(filename)).size;
+    } else {
+      const text = await response.text();
+      bytes = Buffer.byteLength(text);
+      if (operation === 'verify') {
+        assert.equal(response.status, 200);
+        const manifest = JSON.parse(text);
+        assert.equal(manifest.tables.find((table) => table.name === 'trips').rows, count);
+        assert.equal(manifest.tables.find((table) => table.name === 'route_versions').rows, count * 9);
+      }
+    }
+    const ms = performance.now() - start;
+    assert.equal(response.status, operation === 'export' && count >= 5000 ? 422 : 200);
+    const metric = nextMessage(child);
+    child.send('metrics');
+    const after = await metric;
+    console.log(
+      JSON.stringify({
+        mode: 'archive-runtime',
+        operation,
+        profile,
+        trips: count,
+        status: response.status,
+        bytes,
+        ms,
+        startupRssMiB: ready.rssMiB,
+        peakRssMiB: after.peakRssMiB,
+        cpuMs: after.cpuMs - ready.cpuMs,
+      }),
+    );
+    return response.status;
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, 'exit');
+      if (child.connected) child.send('stop');
+      else child.kill('SIGTERM');
+      await stopped;
+    }
+  }
+}
+
+async function measureArchiveProfiles(count) {
+  const directory = await mkdtemp(join(tmpdir(), 'atlas-archive-profile-'));
+  try {
+    for (const profile of ['default', 'heap256-semi4']) {
+      const filename = join(directory, profile + '.json');
+      const status = await archiveProfileRequest(profile, count, 'export', filename);
+      if (status === 200) await archiveProfileRequest(profile, count, 'verify', filename);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 try {
   const [guard] = await sql`
     SELECT current_database() AS name,
@@ -176,6 +266,10 @@ try {
     assert.equal(Number(fixture.visits), count * 10);
     assert.equal(Number(fixture.legs), count * 9);
     assert.equal(Number(fixture.coordinates), count * 9 * pointsPerRoute);
+    if (archiveProfiles) {
+      await measureArchiveProfiles(count);
+      continue;
+    }
     await measureArchiveIsolated(count);
     const [ids] = await sql`
       SELECT md5('bench-trip-1')::uuid AS trip, md5('bench-day-1')::uuid AS day,
