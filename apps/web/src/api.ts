@@ -104,6 +104,14 @@ export interface Feature {
   geometry: { type: string; coordinates: unknown };
   properties: Record<string, string | null>;
 }
+export interface ExploreOverviewQuery {
+  cell?: string;
+  fromDate?: string;
+  toDate?: string;
+  transportMode?: string;
+  confidence?: string;
+}
+
 export interface FeatureCollection {
   type: 'FeatureCollection';
   features: Feature[];
@@ -337,11 +345,21 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         headers: { 'If-Match': `"${revision}"` },
         body: JSON.stringify({ fromDayId, toDayId, legId }),
       }),
-    explore: (tripId?: string | null, signal?: AbortSignal) =>
-      request<FeatureCollection>(
-        '/explore/geojson' + (tripId ? '?tripId=' + encodeURIComponent(tripId) : ''),
+    explore: (tripId?: string | null, signal?: AbortSignal, overview?: ExploreOverviewQuery) => {
+      const params = new URLSearchParams();
+      if (tripId) params.set('tripId', tripId);
+      if (overview) {
+        params.set('overview', 'true');
+        for (const [key, value] of Object.entries(overview)) {
+          if (value) params.set(key, value);
+        }
+      }
+      const query = params.toString();
+      return request<FeatureCollection>(
+        '/explore/geojson' + (query ? '?' + query : ''),
         signal ? { signal } : undefined,
-      ),
+      );
+    },
   };
 }
 

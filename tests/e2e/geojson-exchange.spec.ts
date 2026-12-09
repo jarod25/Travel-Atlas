@@ -126,7 +126,7 @@ test('A saved import is not reported as failed when refreshing Explore fails', a
   await dialog.getByLabel('Allow distinct Places', { exact: false }).check();
   await dialog.getByRole('button', { name: 'Review selected features' }).click();
   await expect(dialog.getByText('1 new · 0 duplicate(s) skipped · 0 conflict(s)')).toBeVisible();
-  await page.route('**/api/v1/explore/geojson', (route) =>
+  await page.route('**/api/v1/explore/geojson?overview=true', (route) =>
     route.fulfill({
       status: 503,
       contentType: 'application/json',
@@ -137,7 +137,7 @@ test('A saved import is not reported as failed when refreshing Explore fails', a
   await expect(dialog.getByText('Import saved', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('alert')).toContainText('Do not import again');
   await expect(dialog.getByRole('button', { name: 'Confirm GeoJSON import' })).toHaveCount(0);
-  await page.unroute('**/api/v1/explore/geojson');
+  await page.unroute('**/api/v1/explore/geojson?overview=true');
   await dialog.getByRole('button', { name: 'Retry view refresh' }).click();
   await expect(dialog.getByRole('button', { name: 'Retry view refresh' })).toHaveCount(0);
   const response = await request.get('/api/v1/places?q=' + encodeURIComponent(name));

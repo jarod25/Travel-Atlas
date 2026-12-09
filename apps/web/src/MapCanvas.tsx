@@ -84,6 +84,7 @@ export function MapCanvas({
   onSelect,
   focusKey = 'initial',
   fitData,
+  fitBoundsOverride,
 }: {
   data: FeatureCollection;
   label: string;
@@ -91,6 +92,7 @@ export function MapCanvas({
   onSelect?: (properties: Record<string, string | null>) => void;
   focusKey?: string;
   fitData?: FeatureCollection;
+  fitBoundsOverride?: MapBounds;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
@@ -99,7 +101,10 @@ export function MapCanvas({
   const latestSelect = useRef(onSelect);
   const target = fitData ?? data;
   const calculateBounds = useMemo(createGeographicBoundsCalculator, []);
-  const bounds = useMemo(() => calculateBounds(target), [calculateBounds, target]);
+  const bounds = useMemo(
+    () => fitBoundsOverride ?? calculateBounds(target),
+    [calculateBounds, target, fitBoundsOverride],
+  );
   const focusTarget = useRef(bounds);
   const lastFitted = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +224,38 @@ export function MapCanvas({
               'circle-stroke-color': '#ffffff',
             },
           });
+          created.addLayer({
+            id: 'atlas-overview-clusters',
+            type: 'circle',
+            source: 'atlas',
+            filter: ['==', ['get', 'kind'], 'cluster'],
+            paint: {
+              'circle-radius': [
+                'step',
+                ['to-number', ['get', 'pointCount']],
+                15,
+                100,
+                20,
+                1000,
+                26,
+              ],
+              'circle-color': '#23617c',
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#ffffff',
+            },
+          });
+          created.addLayer({
+            id: 'atlas-overview-counts',
+            type: 'symbol',
+            source: 'atlas',
+            filter: ['==', ['get', 'kind'], 'cluster'],
+            layout: {
+              'text-field': ['get', 'pointCount'],
+              'text-size': 11,
+              'text-allow-overlap': true,
+            },
+            paint: { 'text-color': '#ffffff' },
+          });
           function registerSelection(layer: string) {
             created?.on('click', layer, (event) => {
               const raw = event.features?.[0]?.properties;
@@ -232,6 +269,7 @@ export function MapCanvas({
               latestSelect.current(properties);
             });
           }
+          registerSelection('atlas-overview-clusters');
           registerSelection('atlas-visits');
           registerSelection('atlas-routes');
           setLoaded(true);

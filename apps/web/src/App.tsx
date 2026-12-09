@@ -15,6 +15,7 @@ import type {
 } from './api';
 import { MapCanvas } from './MapCanvas';
 import type { ColorMode } from './MapCanvas';
+import type { MapBounds } from './map-bounds';
 import { descendantTripIds, emptyFeatures, visibleFeatures } from './map-data';
 import { describeLeg, describeLegTimes } from './leg-display';
 import { describeLegDuration } from './time-zones';
@@ -214,14 +215,42 @@ export function App() {
   const archivedVisits = timeline ? loadedArchivedVisits : [];
   const [visitVisibility, setVisitVisibility] = useState<'active' | 'archived' | 'all'>('active');
   const [places, setPlaces] = useState<Place[]>([]);
+  const [overviewCell, setOverviewCell] = useState<string | undefined>();
+  const worldOverview = view === 'explore' && !tripId;
+  const scope = useMemo(
+    () => ({
+      enabled: view === 'explore' || (view === 'editor' && Boolean(tripId)),
+      tripId,
+      overview: worldOverview
+        ? {
+            cell: overviewCell,
+            fromDate: filterFrom || undefined,
+            toDate: filterTo || undefined,
+            transportMode: filterMode || undefined,
+            confidence: filterConfidence === 'all' ? undefined : filterConfidence,
+          }
+        : undefined,
+    }),
+    [view, tripId, worldOverview, overviewCell, filterFrom, filterTo, filterMode, filterConfidence],
+  );
+  const mapKey = JSON.stringify(scope);
   const [loadedMap, setLoadedMap] = useState<{
-    tripId: string | null;
+    key: string;
     data: FeatureCollection;
   } | null>(null);
-  const features = loadedMap?.tripId === tripId ? loadedMap.data : emptyFeatures;
-  const mapScope = useRef(tripId);
+  const features = loadedMap?.key === mapKey ? loadedMap.data : emptyFeatures;
+  const mapScope = useRef({ scope, key: mapKey });
   const mapRequest = useRef<AbortController | null>(null);
   const [mapLoading, setMapLoading] = useState(false);
+  const overviewBounds = useMemo<MapBounds | undefined>(() => {
+    if (!worldOverview || !overviewCell) return undefined;
+    const [level, x, y] = overviewCell.split(':').map(Number);
+    const scale = 0.2 * 10 ** level;
+    return [
+      [x / scale - 180, y / scale - 90],
+      [(x + 1) / scale - 180, (y + 1) / scale - 90],
+    ];
+  }, [worldOverview, overviewCell]);
   const [tripName, setTripName] = useState('');
   const [newTripParentId, setNewTripParentId] = useState('');
   const [nextDayFirstVisit, setNextDayFirstVisit] = useState<VisitRow | null>(null);
@@ -403,14 +432,18 @@ export function App() {
     setArchivedVisits(archived);
   }, []);
   const loadExplore = useCallback(async () => {
-    const scope = mapScope.current;
+    const { scope, key } = mapScope.current;
     mapRequest.current?.abort();
+    if (!scope.enabled) {
+      setMapLoading(false);
+      return;
+    }
     const controller = new AbortController();
     mapRequest.current = controller;
     setMapLoading(true);
     try {
-      const data = await atlasApi.explore(scope, controller.signal);
-      if (!controller.signal.aborted) setLoadedMap({ tripId: scope, data });
+      const data = await atlasApi.explore(scope.tripId, controller.signal, scope.overview);
+      if (!controller.signal.aborted) setLoadedMap({ key, data });
     } catch (cause) {
       if (!controller.signal.aborted) throw cause;
     } finally {
@@ -423,11 +456,11 @@ export function App() {
   }, [execute, loadTrips]);
 
   useEffect(() => {
-    mapScope.current = tripId;
+    mapScope.current = { scope, key: mapKey };
     setLoadedMap(null);
     void loadExplore().catch((cause: unknown) => setError(String(cause)));
     return () => mapRequest.current?.abort();
-  }, [tripId, loadExplore]);
+  }, [scope, mapKey, loadExplore]);
 
   useEffect(() => {
     if (!tripId) {
@@ -704,15 +737,27 @@ export function App() {
   }, [selectedLeg?.id]);
   const displayed = useMemo(
     () =>
-      visibleFeatures(features, {
-        tripId,
-        tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
-        fromDate: view === 'explore' ? filterFrom : '',
-        toDate: view === 'explore' ? filterTo : '',
-        transportMode: view === 'explore' ? filterMode : '',
-        confidence: view === 'explore' ? filterConfidence : 'all',
-      }),
-    [features, tripId, trips, view, filterFrom, filterTo, filterMode, filterConfidence],
+      worldOverview
+        ? features
+        : visibleFeatures(features, {
+            tripId,
+            tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
+            fromDate: view === 'explore' ? filterFrom : '',
+            toDate: view === 'explore' ? filterTo : '',
+            transportMode: view === 'explore' ? filterMode : '',
+            confidence: view === 'explore' ? filterConfidence : 'all',
+          }),
+    [
+      features,
+      worldOverview,
+      tripId,
+      trips,
+      view,
+      filterFrom,
+      filterTo,
+      filterMode,
+      filterConfidence,
+    ],
   );
 
   useEffect(
@@ -751,6 +796,27 @@ export function App() {
       features: hasMatchingSelection ? bySelection : byDay.length ? byDay : displayed.features,
     };
   }, [displayed, view, dayId, selectedVisitId, selectedLegId, activePreview]);
+
+  async function loadOriginalMapExport() {
+    const original = await atlasApi.explore(tripId);
+    return visibleFeatures(original, {
+      tripId,
+      tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
+      fromDate: filterFrom,
+      toDate: filterTo,
+      transportMode: filterMode,
+      confidence: filterConfidence,
+    });
+  }
+
+  function selectExploreFeature(properties: Feature['properties']) {
+    if (worldOverview && properties.kind === 'cluster' && properties.clusterCell) {
+      setOverviewCell(properties.clusterCell);
+      setSelectedMapItem(null);
+      return;
+    }
+    setSelectedMapItem(properties);
+  }
 
   function openMapFeature(properties: Feature['properties']) {
     if (!properties.tripId) return;
@@ -1293,7 +1359,10 @@ export function App() {
             <select
               aria-label="Filter map by trip"
               value={tripId ?? ''}
-              onChange={(e) => setTripId(e.target.value || null)}
+              onChange={(e) => {
+                setOverviewCell(undefined);
+                setTripId(e.target.value || null);
+              }}
             >
               <option value="">All trips</option>
               {activeTrips.map((trip) => (
@@ -1390,7 +1459,21 @@ export function App() {
             </button>
           </div>
           {mapLoading && <p role="status">Loading map data…</p>}
-          <GeoJsonTools exportFeatures={displayed} onImported={loadExplore} />
+          <GeoJsonTools
+            exportFeatures={worldOverview ? undefined : displayed}
+            loadExportFeatures={worldOverview ? loadOriginalMapExport : undefined}
+            onImported={loadExplore}
+          />
+          {worldOverview && (
+            <p className="map-filter-note">
+              World overview: visit clusters and simplified display routes. Select a trip for
+              original geometry. Export includes all matching original geometry, not just the
+              region.
+              {overviewCell && (
+                <button onClick={() => setOverviewCell(undefined)}>Back to world overview</button>
+              )}
+            </p>
+          )}
           <ArchiveTools />
           {filterMode && (
             <p className="map-filter-note">
@@ -1402,20 +1485,35 @@ export function App() {
             data={displayed}
             label="Interactive world map of saved visits and routes"
             colorBy={colorBy}
-            focusKey={[tripId, filterFrom, filterTo, filterMode, filterConfidence].join(':')}
-            onSelect={setSelectedMapItem}
+            focusKey={[
+              tripId,
+              filterFrom,
+              filterTo,
+              filterMode,
+              filterConfidence,
+              overviewCell,
+            ].join(':')}
+            fitBoundsOverride={overviewBounds}
+            onSelect={selectExploreFeature}
           />
           {selectedMapItem && (
             <section className="map-selection" aria-label="Selected map feature">
               <div>
                 <span className="eyebrow">Selected {selectedMapItem.kind ?? 'feature'}</span>
-                <h2>{selectedMapItem.name ?? selectedMapItem.transportMode ?? 'Saved route'}</h2>
+                <h2>
+                  {selectedMapItem.kind === 'cluster'
+                    ? selectedMapItem.pointCount + ' visits in this cell'
+                    : (selectedMapItem.name ?? selectedMapItem.transportMode ?? 'Saved route')}
+                </h2>
                 <p>
                   Date: {selectedMapItem.localDate ?? 'Unknown'} · Certainty:{' '}
                   {selectedMapItem.locationConfidence ?? selectedMapItem.confidence ?? 'Unknown'}
                 </p>
               </div>
-              {selectedMapItem.tripId && (
+              {selectedMapItem.kind === 'cluster' && selectedMapItem.tripId && (
+                <button onClick={() => setTripId(selectedMapItem.tripId)}>Show this trip</button>
+              )}
+              {selectedMapItem.kind !== 'cluster' && selectedMapItem.tripId && (
                 <button onClick={() => openMapFeature(selectedMapItem)}>
                   Open selected item in editor
                 </button>
@@ -1427,7 +1525,16 @@ export function App() {
           )}
           <div className="info-strip">
             <span>
-              {displayed.features.filter((feature) => feature.properties.kind === 'visit').length}{' '}
+              {displayed.features.reduce(
+                (count, feature) =>
+                  count +
+                  (feature.properties.kind === 'visit'
+                    ? 1
+                    : feature.properties.kind === 'cluster'
+                      ? Number(feature.properties.pointCount)
+                      : 0),
+                0,
+              )}{' '}
               mapped visits
             </span>
             <span>

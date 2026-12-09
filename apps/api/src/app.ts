@@ -1210,18 +1210,55 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       }
     },
   );
-  app.get<{ Querystring: { tripId?: string } }>(
+  app.get<{
+    Querystring: {
+      tripId?: string;
+      overview?: boolean;
+      cell?: string;
+      fromDate?: string;
+      toDate?: string;
+      transportMode?: string;
+      confidence?: string;
+    };
+  }>(
     '/api/v1/explore/geojson',
     {
       schema: {
         querystring: {
           type: 'object',
           additionalProperties: false,
-          properties: { tripId: uuid },
+          properties: {
+            tripId: uuid,
+            overview: { type: 'boolean' },
+            cell: { type: 'string', pattern: '^[0-2]:[0-9]{1,5}:[0-9]{1,5}$' },
+            fromDate: { type: 'string', format: 'date' },
+            toDate: { type: 'string', format: 'date' },
+            transportMode: { type: 'string', maxLength: 32 },
+            confidence: { type: 'string', enum: ['confirmed', 'estimated', 'unknown'] },
+          },
         },
       },
     },
-    async (request) => store.getExplore(request.query.tripId),
+    async (request, reply) => {
+      const { tripId, overview, cell, fromDate, toDate, transportMode, confidence } = request.query;
+      if (!overview) return store.getExplore(tripId);
+      let region;
+      if (cell) {
+        const [level, x, y] = cell.split(':').map(Number);
+        const scale = 0.2 * 10 ** level;
+        if (x >= 360 * scale || y >= 180 * scale) {
+          return reply.code(400).send({ error: 'Invalid overview cell' });
+        }
+        region = { level, x, y };
+      }
+      return store.getExplore(tripId, {
+        fromDate,
+        toDate,
+        transportMode,
+        confidence,
+        cell: region,
+      });
+    },
   );
   return app;
 }

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { performance } from 'node:perf_hooks';
+import postgres from 'postgres';
+
+const url = process.env.DATABASE_URL;
+if (
+  process.env.ATLAS_BENCH_DISPOSABLE !== '1' ||
+  !url ||
+  new URL(url).pathname !== '/atlas_benchmark' ||
+  !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)
+) {
+  throw new Error('Require a disposable local atlas_benchmark database');
+}
+const tiers = process.argv.slice(2).map(Number);
+if (
+  !tiers.length ||
+  tiers.some(
+    (n, i) => !Number.isSafeInteger(n) || n < 1 || n > 1000000 || (i > 0 && n <= tiers[i - 1]),
+  )
+) {
+  throw new Error('Provide increasing visit counts, 1–1000000');
+}
+const sql = postgres(url, { max: 1 });
+
+async function seed(from, to) {
+  await sql.begin(async (tx) => {
+    await tx`
+      INSERT INTO trips (id, title)
+      SELECT md5('points-trip-' || i)::uuid, 'Synthetic points trip ' || i
+      FROM generate_series(${Math.floor((from - 1) / 1000)}::int, ${Math.floor((to - 1) / 1000)}::int) i
+      ON CONFLICT (id) DO NOTHING
+    `;
+    await tx`
+      INSERT INTO trip_days (id, trip_id, local_date, position)
+      SELECT md5('points-day-' || i)::uuid, md5('points-trip-' || i)::uuid,
+        DATE '2026-01-01' + (i % 365), 0
+      FROM generate_series(${Math.floor((from - 1) / 1000)}::int, ${Math.floor((to - 1) / 1000)}::int) i
+      ON CONFLICT (id) DO NOTHING
+    `;
+    await tx`
+      INSERT INTO places (id, name, location, location_confidence)
+      SELECT md5('points-place-' || i)::uuid, 'Synthetic place ' || i,
+        ST_SetSRID(ST_MakePoint(
+          ((i::bigint * 104729) % 3600000) / 10000.0 - 180,
+          ((i::bigint * 130363) % 1800000) / 10000.0 - 90
+        ), 4326), 'estimated'
+      FROM generate_series(${from}::int, ${to}::int) i
+    `;
+    await tx`
+      INSERT INTO visits (id, trip_id, trip_day_id, place_id, position)
+      SELECT md5('points-visit-' || i)::uuid, md5('points-trip-' || ((i - 1) / 1000))::uuid,
+        md5('points-day-' || ((i - 1) / 1000))::uuid, md5('points-place-' || i)::uuid,
+        (i - 1) % 1000
+      FROM generate_series(${from}::int, ${to}::int) i
+    `;
+  });
+  await sql`ANALYZE`;
+}
+
+async function nextMessage(child) {
+  const [message] = await once(child, 'message', { signal: AbortSignal.timeout(60000) });
+  return message;
+}
+
+async function metrics(child) {
+  const next = nextMessage(child);
+  child.send('metrics');
+  return next;
+}
+
+async function request(address, path) {
+  const start = performance.now();
+  const response = await fetch(address + path, { signal: AbortSignal.timeout(120000) });
+  assert.equal(response.status, 200, path);
+  let bytes = 0;
+  for await (const chunk of response.body) bytes += chunk.byteLength;
+  return { ms: performance.now() - start, bytes };
+}
+
+async function isolated(count, mode, concurrency) {
+  const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit' });
+  try {
+    const ready = await nextMessage(child);
+    assert.equal(ready.type, 'ready');
+    const path = '/api/v1/explore/geojson' + (mode === 'overview' ? '?overview=true' : '');
+    const start = performance.now();
+    const responses = await Promise.all(
+      Array.from({ length: concurrency }, () => request(ready.address, path)),
+    );
+    const wallMs = performance.now() - start;
+    const after = await metrics(child);
+    console.log(
+      JSON.stringify({
+        count,
+        mode,
+        concurrency,
+        wallMs,
+        responses,
+        startupRssMiB: ready.rssMiB,
+        peakRssMiB: after.peakRssMiB,
+        cpuMs: after.cpuMs - ready.cpuMs,
+      }),
+    );
+    if (mode === 'overview' && concurrency === 1) {
+      const response = await fetch(ready.address + path);
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.ok(result.features.length <= 2592, 'World grid exceeds cell bound');
+      const total = result.features.reduce((sum, feature) => {
+        if (feature.properties.kind === 'visit') return sum + 1;
+        assert.equal(feature.properties.kind, 'cluster');
+        return sum + Number(feature.properties.pointCount);
+      }, 0);
+      assert.equal(total, count);
+      console.log(JSON.stringify({ count, clustersAndSingletons: result.features.length, total }));
+    }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, 'exit');
+      if (child.connected) child.send('stop');
+      else child.kill('SIGTERM');
+      await stopped;
+    }
+  }
+}
+
+try {
+  const [guard] = await sql`
+    SELECT current_database() AS name,
+      (SELECT count(*) FROM trips) + (SELECT count(*) FROM places) +
+      (SELECT count(*) FROM app_settings) + (SELECT count(*) FROM evidence) +
+      (SELECT count(*) FROM media_assets) AS existing
+  `;
+  assert.equal(guard.name, 'atlas_benchmark');
+  assert.equal(Number(guard.existing), 0, 'Refusing nonempty benchmark database');
+  let previous = 0;
+  for (const count of tiers) {
+    await seed(previous + 1, count);
+    previous = count;
+    const [fixture] = await sql`SELECT count(*) AS visits FROM visits`;
+    assert.equal(Number(fixture.visits), count);
+    await isolated(count, 'overview', 1);
+    // Exact responses are tested only singly to avoid deliberate OOM on CI.
+    if (count <= 300000) await isolated(count, 'exact', 1);
+    if (count === tiers.at(-1)) {
+      for (const concurrency of [2, 4, 8]) await isolated(count, 'overview', concurrency);
+    }
+  }
+} finally {
+  await sql.end();
+}
