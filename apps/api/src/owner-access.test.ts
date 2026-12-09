@@ -86,6 +86,7 @@ describe('owner access boundary', () => {
         const response = await app.inject({ method: 'GET', url });
         expect(response.statusCode, url).toBe(401);
         expect(response.headers['cache-control']).toBe('private, no-store');
+        expect(response.headers['x-atlas-session-required']).toBe('1');
       }
       expect(
         (await app.inject({ method: 'HEAD', url: '/api/v1/archives/native' })).statusCode,
@@ -127,6 +128,7 @@ describe('owner access boundary', () => {
       ).toBe(403);
       const result = await login();
       expect(result.statusCode).toBe(200);
+      expect(result.json().expiresInMs).toBe(12 * 60 * 60 * 1000);
       const setCookie = String(result.headers['set-cookie']);
       expect(setCookie).toContain('Secure; HttpOnly; SameSite=Strict');
       const cookie = setCookie.split(';')[0];
@@ -158,10 +160,21 @@ describe('owner access boundary', () => {
       ).toBe(200);
       expect((await app.inject({ url: '/private', headers: { cookie } })).statusCode).toBe(401);
       const second = String((await login()).headers['set-cookie']).split(';')[0];
+      clock += 1000;
+      const status = await app.inject({ url: '/api/v1/auth/session', headers: { cookie: second } });
+      expect(status.json().expiresInMs).toBe(12 * 60 * 60 * 1000 - 1000);
       clock += 12 * 60 * 60 * 1000;
-      expect((await app.inject({ url: '/private', headers: { cookie: second } })).statusCode).toBe(
-        401,
-      );
+      const expired = await app.inject({ url: '/private', headers: { cookie: second } });
+      expect(expired.statusCode).toBe(401);
+      expect(expired.headers['x-atlas-session-required']).toBe('1');
+      const logout = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/logout',
+        headers: { cookie: second, origin },
+      });
+      expect(logout.statusCode).toBe(200);
+      expect(logout.json().authenticated).toBe(false);
+      expect(String(logout.headers['set-cookie'])).toContain('Max-Age=0');
     } finally {
       await app.close();
     }

@@ -3,8 +3,14 @@ import type { FormEvent } from 'react';
 import { App } from './App';
 import { PublicAtlas } from './PublicAtlas';
 import { accessScreen, adminBasePath } from './access-screen';
+import { advanceSession, sessionGeneration, subscribeSessionLoss } from './session-boundary';
 
-type Session = { mode: 'local' | 'owner'; authenticated: boolean; publicView?: boolean };
+type Session = {
+  mode: 'local' | 'owner';
+  authenticated: boolean;
+  publicView?: boolean;
+  expiresInMs?: number;
+};
 
 async function sessionRequest(path: string, token?: string): Promise<Session> {
   const response = await fetch('/api/v1/auth/' + path, {
@@ -55,12 +61,71 @@ export function OwnerAccess() {
     };
   }, []);
 
+  useEffect(
+    () =>
+      subscribeSessionLoss(() => {
+        setPathname(window.location.pathname);
+        setSession((current) =>
+          current?.mode === 'owner' ? { ...current, authenticated: false } : current,
+        );
+        setError('Session ended. Sign in again. Unsaved changes may have been lost.');
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (session?.mode !== 'owner' || !session.authenticated) return;
+    let active = true;
+    let checking = false;
+    const generation = sessionGeneration();
+
+    function expire() {
+      if (!active || generation !== sessionGeneration()) return;
+      advanceSession();
+      setPathname(window.location.pathname);
+      setSession((current) => (current ? { ...current, authenticated: false } : current));
+      setError('Session ended. Sign in again. Unsaved changes may have been lost.');
+    }
+
+    async function recheck() {
+      if (!active || checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      try {
+        const next = await sessionRequest('session');
+        if (!active || generation !== sessionGeneration()) return;
+        if (!next.authenticated || next.mode !== 'owner') expire();
+        else setSession(next);
+      } catch {
+        // A temporary network failure is not proof of logout.
+      } finally {
+        checking = false;
+      }
+    }
+
+    const timer =
+      typeof session.expiresInMs === 'number'
+        ? window.setTimeout(expire, Math.max(0, session.expiresInMs))
+        : undefined;
+    window.addEventListener('focus', recheck);
+    window.addEventListener('pageshow', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', recheck);
+      window.removeEventListener('pageshow', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [session]);
+
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      setSession(await sessionRequest('login', token));
+      const next = await sessionRequest('login', token);
+      advanceSession();
+      setSession(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Login failed.');
     } finally {
@@ -74,6 +139,7 @@ export function OwnerAccess() {
     setError('');
     try {
       const next = await sessionRequest('logout');
+      advanceSession();
       if (next.publicView) {
         window.history.replaceState(null, '', '/');
         setPathname('/');
