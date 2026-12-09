@@ -10,6 +10,7 @@ function metrics() {
   const usage = process.cpuUsage();
   return {
     rssMiB: process.memoryUsage().rss / 1048576,
+    heapUsedMiB: process.memoryUsage().heapUsed / 1048576,
     peakRssMiB: process.resourceUsage().maxRSS / 1024,
     cpuMs: (usage.user + usage.system) / 1000,
   };
