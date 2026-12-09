@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
+import { buildApp } from '../../apps/api/src/app';
 import { createProviders } from '../../apps/api/src/providers';
 import { runDay0Scenario } from '../smoke/day0-scenario.mjs';
 
@@ -101,6 +102,7 @@ it('runs the Day 0 API, restart and restore workflow without public network call
     databaseUrl: connection(sourceName),
     restoreUrl: connection(restoreName),
     providers,
+    buildApp,
   });
   expect(calls).toEqual(['rail.invalid', 'rail.invalid', 'road.invalid', 'geo.invalid']);
   expect(manifest.tables.find((table: { name: string }) => table.name === 'visits')?.rows).toBe(8);
@@ -112,7 +114,17 @@ it('runs the Day 0 API, restart and restore workflow without public network call
       databaseUrl: connection(sourceName),
       restoreUrl: connection(restoreName),
       providers,
+      buildApp,
     }),
   ).rejects.toThrow('must be empty');
+  expect(calls).toHaveLength(4);
+  await expect(
+    runDay0Scenario({
+      databaseUrl: url,
+      restoreUrl: connection(restoreName),
+      providers,
+      buildApp,
+    }),
+  ).rejects.toThrow('Only named disposable databases');
   expect(calls).toHaveLength(4);
 }, 60000);

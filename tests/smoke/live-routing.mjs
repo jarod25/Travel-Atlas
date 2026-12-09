@@ -1,4 +1,5 @@
 // Explicit, low-volume service acceptance. No public calls in normal CI.
+import { buildApp } from '../../apps/api/dist/app.js';
 import { createProviders } from '../../apps/api/dist/providers.js';
 import { runDay0Scenario } from './day0-scenario.mjs';
 
@@ -26,6 +27,7 @@ try {
     databaseUrl: process.env.DATABASE_URL,
     restoreUrl: process.env.ATLAS_RESTORE_DATABASE_URL,
     providers,
+    buildApp,
     log: console.log,
   });
   console.log('Live acceptance passed. Geographic routes remain estimates.');

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { buildApp } from '../../apps/api/dist/app.js';
 import { createAtlasStore } from '../../packages/database/dist/index.js';
 import {
   archiveTables,
@@ -31,7 +30,7 @@ async function checkEmpty(url, prefix) {
   }
 }
 
-function open(databaseUrl, providers) {
+function open(databaseUrl, providers, buildApp) {
   const store = createAtlasStore(databaseUrl);
   const app = buildApp(store, providers);
   return {
@@ -83,12 +82,18 @@ async function accept(call, pending) {
  * Common acceptance scenario for opt-in live providers and CI synthetic providers.
  * Requires two already-migrated, dedicated, empty databases. Does not drop anything.
  */
-export async function runDay0Scenario({ databaseUrl, restoreUrl, providers, log = () => {} }) {
+export async function runDay0Scenario({
+  databaseUrl,
+  restoreUrl,
+  providers,
+  buildApp,
+  log = () => {},
+}) {
   assert.ok(databaseUrl && restoreUrl, 'Two disposable database URLs are required');
   assert.notEqual(databaseUrl, restoreUrl);
   await checkEmpty(databaseUrl, /^atlas_live_[a-z0-9_]+$/);
   await checkEmpty(restoreUrl, /^atlas_restore_[a-z0-9_]+$/);
-  let session = open(databaseUrl, providers);
+  let session = open(databaseUrl, providers, buildApp);
   const call = (...args) => session.call(...args);
   try {
     const trip = await call('POST', '/trips', { title: 'Synthetic Day 0 acceptance' });
@@ -138,7 +143,7 @@ export async function runDay0Scenario({ databaseUrl, restoreUrl, providers, log 
 
     // Restart the API/store with a fresh database connection, not just a browser refresh.
     await session.close();
-    session = open(databaseUrl, providers);
+    session = open(databaseUrl, providers, buildApp);
     for (const pending of [first, second]) {
       const history = await call('GET', pending.path + '/routes');
       assert.equal(history.proposals[0].id, pending.proposalId);
