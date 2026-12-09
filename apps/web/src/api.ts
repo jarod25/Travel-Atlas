@@ -202,7 +202,8 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
       post<unknown>(`/legs/${id}/route-proposals/${proposalId}/review`, { action }),
     geocode: (query: string) =>
       request<GeocodeResult[]>(`/providers/geocode?q=${encodeURIComponent(query)}`),
-    trips: (includeArchived = false) => request<Trip[]>(`/trips?includeArchived=${includeArchived}`),
+    trips: (includeArchived = false) =>
+      request<Trip[]>(`/trips?includeArchived=${includeArchived}`),
     updateTrip: (
       id: string,
       revision: number,
@@ -336,7 +337,7 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         body: JSON.stringify({ fromDayId, toDayId, legId }),
       }),
     explore: () => request<FeatureCollection>('/explore/geojson'),
-  }
+  };
 }
 
 export const atlasApi = createAtlasApi();
