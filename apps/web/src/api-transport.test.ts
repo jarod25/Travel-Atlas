@@ -40,10 +40,15 @@ describe('Map admission retry', () => {
     try {
       const transport = vi
         .fn<typeof fetch>()
-        .mockResolvedValueOnce(Response.json({ error: 'Busy' }, {
-          status: 503,
-          headers: { 'Retry-After': '2' },
-        }))
+        .mockResolvedValueOnce(
+          Response.json(
+            { error: 'Busy' },
+            {
+              status: 503,
+              headers: { 'Retry-After': '2' },
+            },
+          ),
+        )
         .mockResolvedValueOnce(Response.json({ type: 'FeatureCollection', features: [] }));
       const client = createAtlasApi(transport);
       const result = client.explore();
@@ -61,10 +66,13 @@ describe('Map admission retry', () => {
     vi.useFakeTimers();
     try {
       const transport = vi.fn<typeof fetch>().mockResolvedValue(
-        Response.json({ error: 'Busy' }, {
-          status: 503,
-          headers: { 'Retry-After': '2' },
-        }),
+        Response.json(
+          { error: 'Busy' },
+          {
+            status: 503,
+            headers: { 'Retry-After': '2' },
+          },
+        ),
       );
       const client = createAtlasApi(transport);
       const controller = new AbortController();
@@ -81,9 +89,9 @@ describe('Map admission retry', () => {
   });
 
   it('does not retry an unrelated 503 without Retry-After', async () => {
-    const transport = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({ error: 'Outage' }, { status: 503 }),
-    );
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ error: 'Outage' }, { status: 503 }));
     const client = createAtlasApi(transport);
     await expect(client.explore()).rejects.toThrow('Outage');
     expect(transport).toHaveBeenCalledTimes(1);
