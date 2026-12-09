@@ -1,17 +1,12 @@
 const chunkSize = 64 * 1024;
 
-/** Count the UTF-8 JSON envelope without materializing a second full archive string. */
-export function archiveExceedsSize(
-  manifest: unknown,
-  tables: Record<string, string>,
-  limit: number,
-): boolean {
-  let bytes = Buffer.byteLength(JSON.stringify({ manifest, tables: {} }), 'utf8');
+/** Serialize the existing v1 envelope exactly, without a full JSON.stringify allocation. */
+export function* archiveJsonChunks(manifest: unknown, tables: Record<string, string>) {
+  yield JSON.stringify({ manifest, tables: {} }).slice(0, -2);
   let first = true;
   for (const [name, data] of Object.entries(tables)) {
-    bytes += Buffer.byteLength(JSON.stringify(name), 'utf8') + 3 + (first ? 0 : 1);
+    yield (first ? '' : ',') + JSON.stringify(name) + ':"';
     first = false;
-    if (bytes > limit) return true;
     let start = 0;
     while (start < data.length) {
       let end = Math.min(start + chunkSize, data.length);
@@ -19,10 +14,24 @@ export function archiveExceedsSize(
       const last = data.charCodeAt(end - 1);
       const next = data.charCodeAt(end);
       if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end++;
-      bytes += Buffer.byteLength(JSON.stringify(data.slice(start, end)), 'utf8') - 2;
-      if (bytes > limit) return true;
+      yield JSON.stringify(data.slice(start, end)).slice(1, -1);
       start = end;
     }
+    yield '"';
   }
-  return bytes > limit;
+  yield '}}';
+}
+
+/** Count the same UTF-8 bytes that the streaming envelope emits. */
+export function archiveExceedsSize(
+  manifest: unknown,
+  tables: Record<string, string>,
+  limit: number,
+): boolean {
+  let bytes = 0;
+  for (const chunk of archiveJsonChunks(manifest, tables)) {
+    bytes += Buffer.byteLength(chunk, 'utf8');
+    if (bytes > limit) return true;
+  }
+  return false;
 }

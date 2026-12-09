@@ -35,7 +35,7 @@ import type { GeoJsonRequest } from './geojson-import.js';
 import { exportArchive } from './archive.js';
 import { rollupTripBounds } from './trip-rollup.js';
 import { getRouteTile } from './route-tiles.js';
-import { assertExactMapBudget } from './explore-budget.js';
+import { assertExactMapBudget, exactMapLimits } from './explore-budget.js';
 import { streamExploreExport } from './explore-export.js';
 import type { ExploreExportQuery } from './explore-export.js';
 import type { RouteTileQuery, RouteTileResult } from './route-tiles.js';
@@ -674,11 +674,15 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
             // point metadata or serializing route geometry into JavaScript.
             const [budget] = await tx.execute(sql`
               ${activeTrips}
-              SELECT count(*) AS visits, COALESCE(sum(octet_length(p.name)), 0) AS names
-              FROM visits v JOIN places p ON p.id = v.place_id
-              JOIN trip_days td ON td.id = v.trip_day_id
-              WHERE NOT v.is_archived AND NOT td.is_archived
-                AND v.trip_id IN (SELECT id FROM scoped_trips) AND p.location IS NOT NULL
+              SELECT count(*) AS visits, COALESCE(sum(name_bytes), 0) AS names
+              FROM (
+                SELECT octet_length(p.name) AS name_bytes
+                FROM visits v JOIN places p ON p.id = v.place_id
+                JOIN trip_days td ON td.id = v.trip_day_id
+                WHERE NOT v.is_archived AND NOT td.is_archived
+                  AND v.trip_id IN (SELECT id FROM scoped_trips) AND p.location IS NOT NULL
+                LIMIT ${exactMapLimits.visits + 1}
+              ) bounded_visits
             `);
             assertExactMapBudget(Number(budget.visits), 0, 0, Number(budget.names));
             const points = await tx
@@ -749,8 +753,12 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
           if (!overview) {
             const [budget] = await tx.execute(sql`
               ${activeTrips}
-              SELECT count(*) AS routes, COALESCE(sum(ST_NPoints(rv.geometry)), 0) AS coordinates
-              ${routeScope}
+              SELECT count(*) AS routes, COALESCE(sum(coordinates), 0) AS coordinates
+              FROM (
+                SELECT ST_NPoints(rv.geometry) AS coordinates
+                ${routeScope}
+                LIMIT ${exactMapLimits.routes + 1}
+              ) bounded_routes
             `);
             assertExactMapBudget(0, Number(budget.routes), Number(budget.coordinates), 0);
           }
