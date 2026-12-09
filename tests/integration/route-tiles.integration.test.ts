@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
+import { mvtLayerProperties } from '../helpers/mvt-inspect';
 import { createAtlasStore } from '../../packages/database/src/atlas-store';
 import {
   legs,
@@ -95,6 +96,29 @@ describe('Vector route tiles', () => {
     expect(tile.data.includes(Buffer.from(leg.id))).toBe(true);
     expect(tile.data.includes(Buffer.from('estimated'))).toBe(true);
 
+    const combined = await store.getRouteTile({ ...bounds, includeVisits: true });
+    if (combined.status !== 'ok') throw new Error('Expected combined tile');
+    expect(mvtLayerProperties(combined.data, 'routes')).toEqual(
+      mvtLayerProperties(tile.data, 'routes'),
+    );
+    const mappedVisits = mvtLayerProperties(combined.data, 'visits');
+    expect(mappedVisits).toHaveLength(2);
+    expect(mappedVisits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'visit', visitId: first.id, tripId: trip.id, pointCount: '1' }),
+        expect.objectContaining({ kind: 'visit', visitId: second.id, tripId: trip.id, pointCount: '1' }),
+      ]),
+    );
+    const transportOnly = await store.getRouteTile({
+      ...bounds, includeVisits: true, transportMode: 'train',
+    });
+    if (transportOnly.status !== 'ok') throw new Error('Expected transport tile');
+    expect(mvtLayerProperties(transportOnly.data, 'visits')).toEqual([]);
+    const filtered = await store.getRouteTile({ ...bounds, includeVisits: true, confidence: 'estimated' });
+    if (filtered.status !== 'ok') throw new Error('Expected filtered tile');
+    expect(mvtLayerProperties(filtered.data, 'visits')).toEqual([]);
+    expect(mvtLayerProperties(filtered.data, 'routes')).toHaveLength(1);
+
     for (const filters of [
       { x: 0, y: 0 },
       { confidence: 'confirmed' },
@@ -120,4 +144,36 @@ describe('Vector route tiles', () => {
     `);
     expect(exact[0]?.geometry).toBe('LINESTRING(0.1 0.1,0.5 0.51,1 1)');
   });
+
+  it('counts repeated visits once across shared tile edges and refines at higher zoom', async () => {
+    const [trip] = await db.insert(trips).values({ title: 'Synthetic edge visits' }).returning();
+    tripIds.push(trip.id);
+    const [day] = await db.insert(tripDays).values({ tripId: trip.id, position: 0 }).returning();
+    const points = await db.insert(places).values([
+      { name: 'Boundary', location: [0, 0], locationConfidence: 'confirmed' },
+      { name: 'Nearby', location: [0.1, 0.1], locationConfidence: 'estimated' },
+    ]).returning();
+    placeIds.push(...points.map((point) => point.id));
+    await db.insert(visits).values([points[0], points[0], points[1]].map((point, position) => ({
+      tripId: trip.id, tripDayId: day.id, placeId: point.id, position,
+    })));
+    async function properties(z: number, x: number, y: number, confidence?: string) {
+      const result = await store.getRouteTile({ z, x, y, tripId: trip.id, includeVisits: true, confidence });
+      if (result.status !== 'ok') throw new Error('Expected visit tile');
+      return mvtLayerProperties(result.data, 'visits');
+    }
+    const coarse = await properties(6, 32, 31);
+    expect(coarse).toEqual([expect.objectContaining({ kind: 'cluster', pointCount: '3', tripId: trip.id })]);
+    expect(await properties(6, 31, 31)).toEqual([]);
+    expect(await properties(6, 32, 32)).toEqual([]);
+    expect(await properties(6, 31, 32)).toEqual([]);
+    const detailed = await properties(12, 2048, 2047);
+    expect(detailed).toEqual([expect.objectContaining({ kind: 'cluster', pointCount: '2' })]);
+    expect(await properties(6, 32, 31, 'estimated')).toEqual([
+      expect.objectContaining({ kind: 'visit', pointCount: '1', name: 'Nearby' }),
+    ]);
+    await db.update(trips).set({ isArchived: true }).where(eq(trips.id, trip.id));
+    expect(await properties(6, 32, 31)).toEqual([]);
+  });
+
 });
