@@ -45,3 +45,13 @@ The compiled Linux smoke test verifies a clean signal exit. The supervisor's
 stop timeout must account for long-running requests; this does not guarantee
 that every request finishes before a forced stop. No public exposure, container
 resource limits or production deployment are enabled by these changes.
+
+## Trip activity query comparison
+
+A dedicated synthetic benchmark compares the three correlated activity
+subqueries against grouped child-table scans. It requires a fresh local
+atlas_benchmark database, migrated schema and explicit disposable opt-in.
+Alternating execution order reduces warm-cache bias; exact result equality
+is checked, including trips without child rows. This isolates the activity
+portion of listTrips, not the complete endpoint or database memory use.
+No production query is changed until the results justify it.
