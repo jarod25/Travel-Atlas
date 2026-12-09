@@ -94,6 +94,7 @@ async function isolated(count, mode, concurrency) {
         ? '/api/v1/explore/export.geojson'
         : '/api/v1/explore/geojson' + (mode === 'overview' ? '?overview=true' : '');
     const start = performance.now();
+    // Exact refusals are bounded by the first 20,001 eligible visits, not the total corpus.
     const expectedStatus = mode === 'exact' && count > 20000 ? 413 : 200;
     const responses = await Promise.all(
       Array.from({ length: concurrency }, () =>
