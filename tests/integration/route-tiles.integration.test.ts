@@ -105,16 +105,32 @@ describe('Vector route tiles', () => {
     expect(mappedVisits).toHaveLength(2);
     expect(mappedVisits).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ kind: 'visit', visitId: first.id, tripId: trip.id, pointCount: '1' }),
-        expect.objectContaining({ kind: 'visit', visitId: second.id, tripId: trip.id, pointCount: '1' }),
+        expect.objectContaining({
+          kind: 'visit',
+          visitId: first.id,
+          tripId: trip.id,
+          pointCount: '1',
+        }),
+        expect.objectContaining({
+          kind: 'visit',
+          visitId: second.id,
+          tripId: trip.id,
+          pointCount: '1',
+        }),
       ]),
     );
     const transportOnly = await store.getRouteTile({
-      ...bounds, includeVisits: true, transportMode: 'train',
+      ...bounds,
+      includeVisits: true,
+      transportMode: 'train',
     });
     if (transportOnly.status !== 'ok') throw new Error('Expected transport tile');
     expect(mvtLayerProperties(transportOnly.data, 'visits')).toEqual([]);
-    const filtered = await store.getRouteTile({ ...bounds, includeVisits: true, confidence: 'estimated' });
+    const filtered = await store.getRouteTile({
+      ...bounds,
+      includeVisits: true,
+      confidence: 'estimated',
+    });
     if (filtered.status !== 'ok') throw new Error('Expected filtered tile');
     expect(mvtLayerProperties(filtered.data, 'visits')).toEqual([]);
     expect(mvtLayerProperties(filtered.data, 'routes')).toHaveLength(1);
@@ -149,21 +165,38 @@ describe('Vector route tiles', () => {
     const [trip] = await db.insert(trips).values({ title: 'Synthetic edge visits' }).returning();
     tripIds.push(trip.id);
     const [day] = await db.insert(tripDays).values({ tripId: trip.id, position: 0 }).returning();
-    const points = await db.insert(places).values([
-      { name: 'Boundary', location: [0, 0], locationConfidence: 'confirmed' },
-      { name: 'Nearby', location: [0.1, 0.1], locationConfidence: 'estimated' },
-    ]).returning();
+    const points = await db
+      .insert(places)
+      .values([
+        { name: 'Boundary', location: [0, 0], locationConfidence: 'confirmed' },
+        { name: 'Nearby', location: [0.1, 0.1], locationConfidence: 'estimated' },
+      ])
+      .returning();
     placeIds.push(...points.map((point) => point.id));
-    await db.insert(visits).values([points[0], points[0], points[1]].map((point, position) => ({
-      tripId: trip.id, tripDayId: day.id, placeId: point.id, position,
-    })));
+    await db.insert(visits).values(
+      [points[0], points[0], points[1]].map((point, position) => ({
+        tripId: trip.id,
+        tripDayId: day.id,
+        placeId: point.id,
+        position,
+      })),
+    );
     async function properties(z: number, x: number, y: number, confidence?: string) {
-      const result = await store.getRouteTile({ z, x, y, tripId: trip.id, includeVisits: true, confidence });
+      const result = await store.getRouteTile({
+        z,
+        x,
+        y,
+        tripId: trip.id,
+        includeVisits: true,
+        confidence,
+      });
       if (result.status !== 'ok') throw new Error('Expected visit tile');
       return mvtLayerProperties(result.data, 'visits');
     }
     const coarse = await properties(6, 32, 31);
-    expect(coarse).toEqual([expect.objectContaining({ kind: 'cluster', pointCount: '3', tripId: trip.id })]);
+    expect(coarse).toEqual([
+      expect.objectContaining({ kind: 'cluster', pointCount: '3', tripId: trip.id }),
+    ]);
     expect(await properties(6, 31, 31)).toEqual([]);
     expect(await properties(6, 32, 32)).toEqual([]);
     expect(await properties(6, 31, 32)).toEqual([]);
@@ -175,5 +208,4 @@ describe('Vector route tiles', () => {
     await db.update(trips).set({ isArchived: true }).where(eq(trips.id, trip.id));
     expect(await properties(6, 32, 31)).toEqual([]);
   });
-
 });
