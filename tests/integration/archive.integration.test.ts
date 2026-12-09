@@ -224,7 +224,12 @@ describe('Portable archive in isolated PostgreSQL databases', () => {
     await source.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL TIME ZONE 'UTC'`);
       await tx.execute(sql`SET LOCAL DateStyle = 'ISO, YMD'`);
-      for (const table of ['evidence', 'route_versions', 'day_restore_legs', 'media_assets'] as const) {
+      for (const table of [
+        'evidence',
+        'route_versions',
+        'day_restore_legs',
+        'media_assets',
+      ] as const) {
         const data = archive.tables[table];
         const bytes = Buffer.byteLength(data, 'utf8');
         expect((await snapshotArchiveTable(tx, table, bytes)).data).toBe(data);
