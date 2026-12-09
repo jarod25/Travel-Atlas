@@ -615,6 +615,7 @@ describe('Native archive API', () => {
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.headers['content-disposition']).toContain('attachment');
       expect(response.json()).toEqual(archive);
+      expect(response.body).toBe(JSON.stringify(archive));
       const invalid = await app.inject({
         method: 'POST',
         url: '/api/v1/archives/verify',
