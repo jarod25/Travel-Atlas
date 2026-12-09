@@ -46,3 +46,45 @@ describe('temporary browser demo', () => {
     expect((await demo.trips())[0].title).toBe(trip.title);
   });
 });
+
+it('reorders Visits without transferring travel certainty to a different directed Leg', async () => {
+  const demo = createAtlasApi(createDemoTransport());
+  const [trip] = await demo.trips();
+  const [day] = await demo.days(trip.id);
+  const initial = await demo.timeline(trip.id, day.id);
+  const [first, second] = initial.visits;
+  const [recorded] = initial.legs;
+  await demo.updateLeg(recorded.id, recorded.revision, {
+    transportMode: 'train',
+    transportConfidence: 'confirmed',
+  });
+  await expect(demo.reorder(trip.id, day.id, [first.id, first.id])).rejects.toMatchObject({
+    status: 400,
+  });
+  await demo.reorder(trip.id, day.id, [second.id, first.id]);
+  const reversed = await demo.timeline(trip.id, day.id);
+  expect(reversed.legs[0]).toMatchObject({
+    fromVisitId: second.id,
+    toVisitId: first.id,
+    transportMode: null,
+    transportConfidence: 'unknown',
+  });
+  await demo.reorder(trip.id, day.id, [first.id, second.id]);
+  const restored = await demo.timeline(trip.id, day.id);
+  expect(restored.legs[0]).toMatchObject({
+    id: recorded.id,
+    transportMode: 'train',
+    transportConfidence: 'confirmed',
+    geometryConfidence: 'unknown',
+  });
+  const changed = await demo.editVisitPlace(
+    trip.id,
+    day.id,
+    first.id,
+    restored.visits[0].revision,
+    null,
+  );
+  expect(changed.placeId).toBeNull();
+  expect((await demo.explore(trip.id)).features).toHaveLength(1);
+  await expect(demo.addDay(trip.id, '2026-02-30')).rejects.toMatchObject({ status: 400 });
+});

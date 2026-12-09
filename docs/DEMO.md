@@ -7,11 +7,12 @@ The demo mode uses an independent in-memory transport, no network fallback and
 no persistent application storage. Reload resets the workspace.
 
 The existing UI supports synthetic sample Trips, creation and renaming of root
-Trips, Days and dates, Places and coordinates, appending Visits, draft Legs and
-transport editing, and the basic map. Archive/import/download, external
+Trips, Days and dates, Places and coordinates, appending and reordering Visits, correcting their Places, draft Legs and
+transport editing, and the basic map. Reordering keeps recorded directed Legs
+in bounded memory (1500 historical Legs maximum). Archive/import/download, external
 geocoding, route calculation, cross-trip links, hierarchy changes, historical
 editing and advanced time editing are not implemented in this first increment.
-Unsupported operations return an explicit refusal and cannot fall back to the
+Unsupported controls are disabled or hidden when possible. Unsupported operations return an explicit refusal and cannot fall back to the
 production API. Direct attachment controls and route-tile requests are disabled.
 The map still loads its external basemap and MapLibre assets; warn visitors not
 to enter personal data. The demo is not a fully offline app.

@@ -1637,6 +1637,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
             <label htmlFor="parent-trip">Inside trip (optional)</label>
             <select
               id="parent-trip"
+              disabled={demoMode}
               value={newTripParentId}
               onChange={(event) => setNewTripParentId(event.target.value)}
             >
@@ -1685,7 +1686,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                   )}
                   <TripDateEditor
                     trip={trip}
-                    disabled={pending || trip.isArchived || trip.archivedByParent}
+                    disabled={demoMode || pending || trip.isArchived || trip.archivedByParent}
                     onSave={(dates) => void changeTrip(trip, dates)}
                   />
                   <label>
@@ -1693,7 +1694,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                     <select
                       aria-label={`Parent trip for ${trip.title}`}
                       value={trip.parentTripId ?? ''}
-                      disabled={pending || trip.isArchived || trip.archivedByParent}
+                      disabled={demoMode || pending || trip.isArchived || trip.archivedByParent}
                       onChange={(event) => {
                         const next = event.target.value || null;
                         confirmAction(
@@ -1719,7 +1720,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                   </button>
                   <button
                     onClick={() => void toggleTripArchive(trip)}
-                    disabled={pending || trip.archivedByParent}
+                    disabled={demoMode || pending || trip.archivedByParent}
                   >
                     {trip.archivedByParent
                       ? 'Restore parent first'
@@ -1811,7 +1812,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                   </div>
                 </section>
               )}
-              {relatedTrips.length > 0 && selectedDay && !dayReadOnly && (
+              {!demoMode && relatedTrips.length > 0 && selectedDay && !dayReadOnly && (
                 <details className="connect-day">
                   <summary>Connect to another trip (review required)</summary>
                   <p>Connect recorded Visits only. No movement is created until you approve.</p>
@@ -1932,7 +1933,9 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                     Save date
                   </button>
                   <button
-                    disabled={pending || selectedTrip?.isArchived || selectedTrip?.archivedByParent}
+                    disabled={
+                      demoMode || pending || selectedTrip?.isArchived || selectedTrip?.archivedByParent
+                    }
                     onClick={() => void toggleDayArchive()}
                   >
                     {selectedDay.isArchived ? 'Restore day' : 'Archive day'}
@@ -1945,7 +1948,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                   Historical Legs remain saved.
                 </p>
               )}
-              {selectedDay && !dayReadOnly && followingDay && !followingDay.isArchived && (
+              {!demoMode && selectedDay && !dayReadOnly && followingDay && !followingDay.isArchived && (
                 <div className="connect-day">
                   <span>
                     {outgoingCrossDay
@@ -2351,7 +2354,8 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                         <option value="estimated">Estimated</option>
                         <option value="confirmed">Confirmed</option>
                       </select>
-                      <details className="time-details">
+                      {demoMode && <p className="muted">Advanced time editing is unavailable in the demo.</p>}
+                      <details className="time-details" hidden={demoMode}>
                         <summary>Departure and arrival times (optional)</summary>
                         <p className="muted">
                           Local time at each endpoint. Enter an IANA zone if known (e.g.
@@ -2634,7 +2638,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                       </details>
                       <button
                         onClick={() => void archiveVisit(selectedVisit)}
-                        disabled={pending || dayReadOnly}
+                        disabled={demoMode || pending || dayReadOnly}
                       >
                         Archive visit
                       </button>
