@@ -195,6 +195,12 @@ function waitForMapRetry(signal?: AbortSignal | null) {
   });
 }
 
+export class AtlasHttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(input, init)) {
   async function request<T>(path: string, init?: RequestInit, retryBusy = false): Promise<T> {
     const response = await transport(prefix + path, {
@@ -215,7 +221,7 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         typeof body === 'object' && body !== null && 'error' in body
           ? String(body.error)
           : `Request failed (${response.status})`;
-      throw new Error(message);
+      throw new AtlasHttpError(message, response.status);
     }
     return response.json() as Promise<T>;
   }
