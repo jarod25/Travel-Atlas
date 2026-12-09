@@ -17,7 +17,9 @@ if (
 const tiers = process.argv.slice(2).map(Number);
 if (
   !tiers.length ||
-  tiers.some((n, i) => !Number.isSafeInteger(n) || n < 1 || n > 10000 || (i > 0 && n <= tiers[i - 1]))
+  tiers.some(
+    (n, i) => !Number.isSafeInteger(n) || n < 1 || n > 10000 || (i > 0 && n <= tiers[i - 1]),
+  )
 ) {
   throw new Error('Provide increasing trip counts, 1–10000');
 }
@@ -104,9 +106,12 @@ async function measure(child, address, path, repeats, expectedStatus = 200) {
     const afterPromise = nextMessage(child);
     child.send('metrics');
     const after = await afterPromise;
-    samples.push({ ...response, cpuMs: after.cpuMs - before.cpuMs, ...after });
-    // Keep per-request CPU separate from cumulative process CPU.
-    samples.at(-1).cpuMs = after.cpuMs - before.cpuMs;
+    samples.push({
+      ...response,
+      cpuMs: after.cpuMs - before.cpuMs,
+      rssMiB: after.rssMiB,
+      peakRssMiB: after.peakRssMiB,
+    });
   }
   return {
     path,
@@ -183,10 +188,12 @@ try {
         }),
       );
     } finally {
-      const stopped = once(child, 'exit');
-      if (child.connected) child.send('stop');
-      else child.kill('SIGTERM');
-      await stopped;
+      if (child.exitCode === null && child.signalCode === null) {
+        const stopped = once(child, 'exit');
+        if (child.connected) child.send('stop');
+        else child.kill('SIGTERM');
+        await stopped;
+      }
     }
   }
 } finally {
