@@ -7,10 +7,11 @@ const guardedUploads = new Map([
   ['/api/v1/geojson/inspect', 1],
   ['/api/v1/geojson/analyze', 1],
   ['/api/v1/geojson/confirm', 2],
+  ['/api/v1/legs/:legId/route-proposals', 2],
 ]);
 
 /**
- * Share the budget across heavy reads and bounded geographic/archive uploads.
+ * Share the budget across heavy reads, route calculations and bounded uploads.
  * Acquire upload capacity before Fastify buffers the request body.
  */
 export function registerHeavyReadGate(app: FastifyInstance) {
@@ -23,7 +24,7 @@ export function registerHeavyReadGate(app: FastifyInstance) {
       .header('Retry-After', '2')
       .header('Cache-Control', 'no-store')
       .code(503)
-      .send({ error: 'Atlas is processing another large read. Please retry shortly.' });
+      .send({ error: 'Atlas is processing another large operation. Please retry shortly.' });
   }
 
   function reserve(reply: FastifyReply, weight: number): Lease | null {

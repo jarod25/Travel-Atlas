@@ -46,6 +46,19 @@ stop timeout must account for long-running requests; this does not guarantee
 that every request finishes before a forced stop. No public exposure, container
 resource limits or production deployment are enabled by these changes.
 
+## Geographic calculation admission
+
+Route proposal creation shares the existing two-unit heavy-operation budget.
+A calculation reserves both units before body parsing and retains them through
+provider decoding, database persistence and response completion. This bounds
+concurrent large route responses and prevents overlap with a full map or
+archive operation in the same API process. Contention returns HTTP 503 with
+Retry-After: 2 without contacting the provider or queueing requests. Mutations
+are not retried automatically. Lightweight reads and health remain available.
+Tests verify admission and release after provider refusal; real peak savings
+and latency trade-offs still require workload measurements. A slow provider
+can temporarily delay heavy map reads and exports.
+
 ## Deferred editor JavaScript
 
 The owner editor and its Mantine providers load in a separate dynamic chunk
@@ -55,3 +68,9 @@ styles are retained in the initial build to preserve styling precedence.
 A compiled browser regression checks the actual network requests before and
 after login. This reduces initial JavaScript transfer and parsing, not server
 heap directly. The exact transfer saving depends on compression and cache.
+
+The Dec 9 CI build comparison measured initial production JS at 461.07 kB
+before and 243.18 kB after splitting (gzip: 140.65 to 76.86 kB). The deferred
+editor is 216.93 kB (gzip: 63.99 kB). MapLibre's separate 1,056.52 kB chunk
+and initial CSS are unchanged. These are build sizes, not measured page
+load times or reductions of total owner-mode transfer.
