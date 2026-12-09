@@ -35,6 +35,7 @@ import type { GeoJsonRequest } from './geojson-import.js';
 import { exportArchive } from './archive.js';
 import { rollupTripBounds } from './trip-rollup.js';
 import { getRouteTile } from './route-tiles.js';
+import { assertExactMapBudget } from './explore-budget.js';
 import { streamExploreExport } from './explore-export.js';
 import type { ExploreExportQuery } from './explore-export.js';
 import type { RouteTileQuery, RouteTileResult } from './route-tiles.js';
@@ -669,6 +670,17 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               };
             });
           } else {
+            // Preflight in the same repeatable-read snapshot, before fetching any
+            // point metadata or serializing route geometry into JavaScript.
+            const [budget] = await tx.execute(sql`
+              ${activeTrips}
+              SELECT count(*) AS visits, COALESCE(sum(octet_length(p.name)), 0) AS names
+              FROM visits v JOIN places p ON p.id = v.place_id
+              JOIN trip_days td ON td.id = v.trip_day_id
+              WHERE NOT v.is_archived AND NOT td.is_archived
+                AND v.trip_id IN (SELECT id FROM scoped_trips) AND p.location IS NOT NULL
+            `);
+            assertExactMapBudget(Number(budget.visits), 0, 0, Number(budget.names));
             const points = await tx
               .select({
                 visitId: visits.id,
@@ -714,15 +726,7 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
             : overview
               ? sql`ST_SimplifyPreserveTopology(rv.geometry, ${0.05 / 10 ** level})`
               : sql`rv.geometry`;
-          const routes = await tx.execute(sql`
-            ${activeTrips}
-            SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
-          l.transport_mode, l.movement_confidence,
-              td.id AS day_id, td.local_date::text AS local_date,
-          ST_AsGeoJSON(
-                ${displayGeometry},
-                15
-              ) AS geojson, rv.confidence
+          const routeScope = sql`
             FROM legs l JOIN route_versions rv ON rv.id = l.selected_route_version_id
               ${world ? sql`LEFT JOIN route_display_overview display ON display.route_version_id = rv.id` : sql``}
           JOIN visits v ON v.id = l.from_visit_id
@@ -741,6 +745,25 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               ${overview?.transportMode ? sql`AND l.transport_mode = ${overview.transportMode}` : sql``}
               ${overview?.confidence ? sql`AND rv.confidence = ${overview.confidence}` : sql``}
               ${extent ? sql`AND ST_Intersects(rv.geometry, ${extent})` : sql``}
+          `;
+          if (!overview) {
+            const [budget] = await tx.execute(sql`
+              ${activeTrips}
+              SELECT count(*) AS routes, COALESCE(sum(ST_NPoints(rv.geometry)), 0) AS coordinates
+              ${routeScope}
+            `);
+            assertExactMapBudget(0, Number(budget.routes), Number(budget.coordinates), 0);
+          }
+          const routes = await tx.execute(sql`
+            ${activeTrips}
+            SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
+          l.transport_mode, l.movement_confidence,
+              td.id AS day_id, td.local_date::text AS local_date,
+          ST_AsGeoJSON(
+                ${displayGeometry},
+                15
+              ) AS geojson, rv.confidence
+            ${routeScope}
           `);
           return {
             type: 'FeatureCollection',
