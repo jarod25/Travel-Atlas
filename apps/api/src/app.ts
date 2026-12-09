@@ -581,8 +581,7 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       const positions = await store.getLegEndpointCoordinates(request.params.legId);
       if (!positions) return reply.code(404).send({ error: 'Current Leg not found' });
       // Load the geographic timezone dataset only when recorded coordinates need it.
-      const findTimeZones =
-        positions.from || positions.to ? (await import('geo-tz')).find : null;
+      const findTimeZones = positions.from || positions.to ? (await import('geo-tz')).find : null;
       const suggest = (point: [number, number] | null) =>
         point && findTimeZones ? findTimeZones(point[1], point[0]) : [];
       return {
