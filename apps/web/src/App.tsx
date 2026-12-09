@@ -502,6 +502,7 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
   }, [scope, mapKey, loadExplore]);
 
   useEffect(() => {
+    if (view !== 'editor') return;
     if (!tripId) {
       setDays([]);
       setDayId(null);
@@ -509,8 +510,9 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
       return;
     }
     let active = true;
+    const controller = new AbortController();
     atlasApi
-      .days(tripId)
+      .days(tripId, controller.signal)
       .then((result) => {
         if (!active) return;
         setDays(result);
@@ -523,17 +525,27 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [tripId, view]);
 
   useEffect(() => {
+    if (view !== 'editor') {
+      setTimeline(null);
+      setArchivedVisits([]);
+      return;
+    }
     if (!tripId || !dayId) {
       setTimeline(null);
       setArchivedVisits([]);
       return;
     }
     let active = true;
-    Promise.all([atlasApi.timeline(tripId, dayId), atlasApi.archivedVisits(tripId, dayId)])
+    const controller = new AbortController();
+    Promise.all([
+      atlasApi.timeline(tripId, dayId, controller.signal),
+      atlasApi.archivedVisits(tripId, dayId, controller.signal),
+    ])
       .then(([result, archived]) => {
         if (active) {
           setTimeline(result);
@@ -545,8 +557,9 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
       });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [tripId, dayId]);
+  }, [tripId, dayId, view]);
 
   useEffect(() => {
     if (view !== 'editor' || !tripId || !dayId) {
@@ -566,9 +579,10 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
   useEffect(() => {
     let active = true;
     setCombinedDays([]);
-    if (tripId)
+    const controller = new AbortController();
+    if (view === 'editor' && tripId)
       atlasApi
-        .combinedDays(tripId)
+        .combinedDays(tripId, controller.signal)
         .then((result) => {
           if (active) setCombinedDays(result);
         })
@@ -577,8 +591,9 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
         });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [tripId, trips, days]);
+  }, [view, tripId, trips, days]);
   const selectedTrip = trips.find((trip) => trip.id === tripId);
   useEffect(() => {
     if (view !== 'editor' || !selectedTrip || !isTripActive(selectedTrip)) return;
@@ -612,9 +627,10 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
     setConnectionTargetDays([]);
     setConnectionTargetDayId('');
     setConnectionTargetFirstVisit(null);
-    if (connectionTargetTripId) {
+    const controller = new AbortController();
+    if (view === 'editor' && !demoMode && connectionTargetTripId) {
       atlasApi
-        .days(connectionTargetTripId)
+        .days(connectionTargetTripId, controller.signal)
         .then((result) => {
           if (active) setConnectionTargetDays(result.filter((day) => !day.isArchived));
         })
@@ -624,14 +640,16 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
     }
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [connectionTargetTripId]);
+  }, [view, connectionTargetTripId]);
   useEffect(() => {
     let active = true;
     setConnectionTargetFirstVisit(null);
-    if (connectionTargetTripId && connectionTargetDayId) {
+    const controller = new AbortController();
+    if (view === 'editor' && !demoMode && connectionTargetTripId && connectionTargetDayId) {
       atlasApi
-        .timeline(connectionTargetTripId, connectionTargetDayId)
+        .timeline(connectionTargetTripId, connectionTargetDayId, controller.signal)
         .then((result) => {
           if (active) setConnectionTargetFirstVisit(result.visits[0] ?? null);
         })
@@ -641,8 +659,9 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
     }
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [connectionTargetTripId, connectionTargetDayId]);
+  }, [view, connectionTargetTripId, connectionTargetDayId]);
   const selectedDay = days.find((day) => day.id === dayId);
   const dayReadOnly = Boolean(
     selectedDay?.isArchived || selectedTrip?.isArchived || selectedTrip?.archivedByParent,
@@ -651,9 +670,10 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
   useEffect(() => {
     let active = true;
     setNextDayFirstVisit(null);
-    if (tripId && followingDay && !followingDay.isArchived) {
+    const controller = new AbortController();
+    if (view === 'editor' && !demoMode && tripId && followingDay && !followingDay.isArchived) {
       atlasApi
-        .timeline(tripId, followingDay.id)
+        .timeline(tripId, followingDay.id, controller.signal)
         .then((next) => {
           if (active) setNextDayFirstVisit(next.visits[0] ?? null);
         })
@@ -663,8 +683,9 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
     }
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [tripId, followingDay?.id, followingDay?.revision, followingDay?.isArchived]);
+  }, [view, tripId, followingDay?.id, followingDay?.revision, followingDay?.isArchived]);
   const activeTrips = useMemo(() => trips.filter(isTripActive), [trips]);
   const recentTrips = activeTrips.slice(0, 3);
   const lastEditorTrip = activeTrips.find((trip) => trip.id === lastEditorTripId);

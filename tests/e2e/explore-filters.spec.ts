@@ -33,3 +33,44 @@ test('Explore filters survive reload and browser navigation', async ({ page }) =
   await expect(page.locator('#explore-colors')).toHaveValue('transport');
   await expect(page).not.toHaveURL(/from=2026-09-12/);
 });
+
+test('Explore trip filters do not fetch editor-only day and timeline data', async ({
+  page,
+  request,
+}) => {
+  const created = await request.post('/api/v1/trips', {
+    data: { title: 'Synthetic read boundary ' + Date.now() },
+  });
+  expect(created.status()).toBe(201);
+  const trip = await created.json();
+  const createdDay = await request.post(`/api/v1/trips/${trip.id}/days`, {
+    data: { localDate: null },
+  });
+  expect(createdDay.status()).toBe(201);
+  const day = await createdDay.json();
+  const reads: string[] = [];
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith(`/api/v1/trips/${trip.id}/`)) reads.push(path);
+  });
+  await page.goto('/explore');
+  const filter = page.getByLabel('Filter map by trip');
+  await expect(filter.locator(`option[value="${trip.id}"]`)).toHaveCount(1);
+  const loaded = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/explore/geojson' && url.searchParams.get('tripId') === trip.id;
+  });
+  await filter.selectOption(trip.id);
+  expect((await loaded).ok()).toBe(true);
+  await expect(page).toHaveURL(new RegExp('trip=' + trip.id));
+  expect(reads).toEqual([]);
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: 'Trip Editor' })
+    .click();
+  await expect(page.getByRole('heading', { name: trip.title })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp('day=' + day.id));
+  await expect
+    .poll(() => reads.includes(`/api/v1/trips/${trip.id}/days/${day.id}/timeline`))
+    .toBe(true);
+});

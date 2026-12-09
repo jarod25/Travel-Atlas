@@ -124,7 +124,10 @@ function geometry(value: unknown): RouteGeometry {
     Array.isArray(data.coordinates) &&
     data.coordinates.length
   ) {
-    return { type: 'MultiLineString', coordinates: data.coordinates.map((segment) => line(segment, budget)) };
+    return {
+      type: 'MultiLineString',
+      coordinates: data.coordinates.map((segment) => line(segment, budget)),
+    };
   }
   throw new ProviderError('Provider did not return a line geometry');
 }
