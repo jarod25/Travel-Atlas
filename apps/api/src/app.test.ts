@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import type { AtlasStore } from '@travel-atlas/database';
+import { ExploreBudgetError } from '@travel-atlas/database';
 import { createProviders } from './providers.js';
 
 const tripId = '11111111-1111-4111-8111-111111111111';
@@ -773,6 +774,26 @@ describe('Exact streaming GeoJSON export API', () => {
       expect(queries).toEqual([{ tripId, confidence: 'estimated' }]);
       expect((await app.inject(url + '?tripId=invalid')).statusCode).toBe(400);
       expect(queries).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Interactive map budget', () => {
+  it('responds with 413 and releases the read slot after refusal', async () => {
+    const store = stub();
+    store.getExplore = async (_tripId, overview) => {
+      if (!overview) throw new ExploreBudgetError();
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    try {
+      const refused = await app.inject('/api/v1/explore/geojson');
+      expect(refused.statusCode).toBe(413);
+      expect(refused.json().error).toContain('download the original GeoJSON');
+      const overview = await app.inject('/api/v1/explore/geojson?overview=true');
+      expect(overview.statusCode).toBe(200);
     } finally {
       await app.close();
     }

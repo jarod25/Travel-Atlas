@@ -106,6 +106,7 @@ export function MapCanvas({
   fitData,
   fitBoundsOverride,
   routeTiles,
+  zoomOverviewClusters = false,
 }: {
   data: FeatureCollection;
   label: string;
@@ -115,12 +116,14 @@ export function MapCanvas({
   fitData?: FeatureCollection;
   fitBoundsOverride?: MapBounds;
   routeTiles?: string;
+  zoomOverviewClusters?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<MapInstance | null>(null);
   const latest = useRef<FeatureCollection>(data);
   const latestColor = useRef<ColorMode>(colorBy);
   const latestSelect = useRef(onSelect);
+  const latestZoomOverview = useRef(zoomOverviewClusters);
   const target = fitData ?? data;
   const calculateBounds = useMemo(createGeographicBoundsCalculator, []);
   const bounds = useMemo(
@@ -176,7 +179,8 @@ export function MapCanvas({
 
   useEffect(() => {
     latestSelect.current = onSelect;
-  }, [onSelect]);
+    latestZoomOverview.current = zoomOverviewClusters;
+  }, [onSelect, zoomOverviewClusters]);
 
   useEffect(() => {
     latestColor.current = colorBy;
@@ -397,6 +401,17 @@ export function MapCanvas({
                 ]),
               );
               if (kind) properties.kind = kind;
+              if (
+                layer === 'atlas-overview-clusters' &&
+                latestZoomOverview.current &&
+                event.lngLat
+              ) {
+                created?.easeTo({
+                  center: [event.lngLat.lng, event.lngLat.lat],
+                  zoom: routeTileMinZoom + 2,
+                  duration: 450,
+                });
+              }
               if (layer === tileClusterId && event.lngLat) {
                 const zoom = Number(properties.tileZoom);
                 if (Number.isInteger(zoom) && zoom >= routeTileMinZoom && zoom < 18) {

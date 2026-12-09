@@ -215,7 +215,14 @@ try {
         );
       }
       const results = [];
-      for (const path of paths) results.push(await measure(child, ready.address, path, 3));
+      for (const path of paths) {
+        const oversized =
+          path === '/api/v1/explore/geojson' &&
+          (Number(fixture.visits) > 20000 ||
+            Number(fixture.legs) > 10000 ||
+            Number(fixture.coordinates) > 250000);
+        results.push(await measure(child, ready.address, path, 3, oversized ? 413 : 200));
+      }
       // Archive v1 is deliberately capped at 64 MiB. Measure accepted and refused exports.
       const archive = await fetchBytes(ready.address, '/api/v1/archives/native');
       assert.ok([200, 422, 413].includes(archive.status), 'Unexpected archive status');

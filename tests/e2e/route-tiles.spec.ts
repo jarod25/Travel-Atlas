@@ -124,3 +124,57 @@ test('World map uses filtered vector detail and retains the simplified fallback 
     .poll(async () => (await inspect()).template)
     .toBe('atlasroute://{z}/{x}/{y}?transportMode=train&includeVisits=true');
 });
+
+test('Oversized selected trip uses scoped overview and tiles without losing the export', async ({
+  page,
+}) => {
+  const tripId = '11111111-1111-4111-8111-111111111111';
+  await page.route('**/maplibre-gl.mjs', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: mapAdapter,
+    }),
+  );
+  await page.route('**/api/v1/trips?**', (route) =>
+    route.fulfill({
+      json: [{ id: tripId, title: 'Large synthetic trip', isArchived: false, parentTripId: null }],
+    }),
+  );
+  await page.route('**/api/v1/explore/geojson**', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('tripId') === tripId && !params.has('overview')) {
+      return route.fulfill({ status: 413, json: { error: 'Exact map is too large' } });
+    }
+    return route.fulfill({
+      json: {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [1, 1] },
+            properties: { kind: 'cluster', pointCount: '20001', tripId },
+          },
+        ],
+      },
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('Filter map by trip').selectOption(tripId);
+  await expect(
+    page.getByText('Large trip: showing a simplified map.', { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Export visible GeoJSON' })).toBeEnabled();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              atlasTileProbe?: { sources: Record<string, { tiles?: string[] }> };
+            }
+          ).atlasTileProbe?.sources['atlas-route-tiles']?.tiles?.[0],
+      ),
+    )
+    .toBe('atlasroute://{z}/{x}/{y}?tripId=' + tripId + '&includeVisits=true');
+});

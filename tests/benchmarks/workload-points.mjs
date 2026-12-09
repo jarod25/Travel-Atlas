@@ -71,13 +71,13 @@ async function metrics(child) {
   return next;
 }
 
-async function request(address, path, allowBusy) {
+async function request(address, path, allowBusy, expectedStatus = 200) {
   const start = performance.now();
   const response = await fetch(address + path, { signal: AbortSignal.timeout(120000) });
   if (allowBusy && response.status === 503) {
     assert.ok(response.headers.get('retry-after'), 'Busy response must provide Retry-After');
   } else {
-    assert.equal(response.status, 200, path);
+    assert.equal(response.status, expectedStatus, path);
   }
   let bytes = 0;
   for await (const chunk of response.body) bytes += chunk.byteLength;
@@ -94,12 +94,15 @@ async function isolated(count, mode, concurrency) {
         ? '/api/v1/explore/export.geojson'
         : '/api/v1/explore/geojson' + (mode === 'overview' ? '?overview=true' : '');
     const start = performance.now();
+    const expectedStatus = mode === 'exact' && count > 20000 ? 413 : 200;
     const responses = await Promise.all(
-      Array.from({ length: concurrency }, () => request(ready.address, path, concurrency > 1)),
+      Array.from({ length: concurrency }, () =>
+        request(ready.address, path, concurrency > 1, expectedStatus),
+      ),
     );
     const wallMs = performance.now() - start;
     const accepted = responses.filter((response) => response.status === 200).length;
-    assert.ok(accepted > 0, 'All overview requests were refused');
+    if (expectedStatus === 200) assert.ok(accepted > 0, 'All overview requests were refused');
     const after = await metrics(child);
     console.log(
       JSON.stringify({
@@ -107,7 +110,8 @@ async function isolated(count, mode, concurrency) {
         mode,
         concurrency,
         accepted,
-        busy: concurrency - accepted,
+        busy: responses.filter((response) => response.status === 503).length,
+        refused: responses.filter((response) => response.status === 413).length,
         wallMs,
         responses,
         startupRssMiB: ready.rssMiB,
@@ -231,8 +235,8 @@ try {
     assert.equal(Number(fixture.visits), count);
     await isolated(count, 'overview', 1);
     await measureVisitTile(count);
-    // Exact responses are tested only singly to avoid deliberate OOM on CI.
-    if (count <= 300000) await isolated(count, 'exact', 1);
+    // Oversized exact reads should refuse before geometry or points are materialized.
+    await isolated(count, 'exact', 1);
     await isolated(count, 'stream', 1);
     if (count === tiers.at(-1)) {
       for (const concurrency of [2, 4, 8]) await isolated(count, 'overview', concurrency);
