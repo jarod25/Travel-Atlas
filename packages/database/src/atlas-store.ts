@@ -603,30 +603,38 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               ? []
               : await tx.execute(sql`
                 ${activeTrips}
-                SELECT gx, gy, COUNT(*)::text AS point_count,
-                  AVG(lon) AS lon, AVG(lat) AS lat,
-                  MIN(visit_id::text) AS visit_id, MIN(day_id::text) AS day_id,
-                  MIN(place_id::text) AS place_id, MIN(name) AS name,
-                  MIN(local_date::text) AS local_date, MIN(confidence) AS confidence,
-                  CASE WHEN MIN(trip_id::text) = MAX(trip_id::text)
-                    THEN MIN(trip_id::text) ELSE NULL END AS trip_id
-                FROM (
-                  SELECT v.id AS visit_id, v.trip_id, td.id AS day_id, p.id AS place_id,
-                    p.name, td.local_date, p.location_confidence AS confidence,
-                    ST_X(p.location) AS lon, ST_Y(p.location) AS lat,
-                    LEAST(FLOOR((ST_X(p.location) + 180) * ${scale}), ${360 * scale - 1})::int AS gx,
-                    LEAST(FLOOR((ST_Y(p.location) + 90) * ${scale}), ${180 * scale - 1})::int AS gy
-                  FROM visits v
-                  JOIN places p ON p.id = v.place_id
-                  JOIN trip_days td ON td.id = v.trip_day_id
-                  WHERE v.is_archived = false AND td.is_archived = false
-                    AND v.trip_id IN (SELECT id FROM scoped_trips)
-                    AND p.location IS NOT NULL
-                    ${fromFilter} ${toFilter}
-                    ${overview.confidence ? sql`AND p.location_confidence = ${overview.confidence}` : sql``}
-                ) mapped
-                ${cell ? sql`WHERE gx / 10 = ${cell.x} AND gy / 10 = ${cell.y}` : sql``}
-                GROUP BY gx, gy
+                , buckets AS (
+                  SELECT gx, gy, COUNT(*) AS point_count,
+                    AVG(lon) AS lon, AVG(lat) AS lat,
+                    MIN(visit_id::text)::uuid AS singleton_id,
+                    CASE WHEN MIN(trip_id::text) = MAX(trip_id::text)
+                      THEN MIN(trip_id::text) ELSE NULL END AS trip_id
+                  FROM (
+                    SELECT v.id AS visit_id, v.trip_id,
+                      ST_X(p.location) AS lon, ST_Y(p.location) AS lat,
+                      LEAST(FLOOR((ST_X(p.location) + 180) * ${scale}), ${360 * scale - 1})::int AS gx,
+                      LEAST(FLOOR((ST_Y(p.location) + 90) * ${scale}), ${180 * scale - 1})::int AS gy
+                    FROM visits v
+                    JOIN places p ON p.id = v.place_id
+                    JOIN trip_days td ON td.id = v.trip_day_id
+                    WHERE v.is_archived = false AND td.is_archived = false
+                      AND v.trip_id IN (SELECT id FROM scoped_trips)
+                      AND p.location IS NOT NULL
+                      ${fromFilter} ${toFilter}
+                      ${overview.confidence ? sql`AND p.location_confidence = ${overview.confidence}` : sql``}
+                      ${extent ? sql`AND p.location && ${extent}` : sql``}
+                  ) mapped
+                  ${cell ? sql`WHERE gx / 10 = ${cell.x} AND gy / 10 = ${cell.y}` : sql``}
+                  GROUP BY gx, gy
+                )
+                SELECT b.gx, b.gy, b.point_count::text AS point_count, b.lon, b.lat,
+                  b.trip_id, v.id::text AS visit_id, td.id::text AS day_id,
+                  p.id::text AS place_id, p.name, td.local_date::text AS local_date,
+                  p.location_confidence AS confidence
+                FROM buckets b
+                LEFT JOIN visits v ON b.point_count = 1 AND v.id = b.singleton_id
+                LEFT JOIN places p ON p.id = v.place_id
+                LEFT JOIN trip_days td ON td.id = v.trip_day_id
               `);
             pointFeatures = buckets.map((bucket) => {
               const single = Number(bucket.point_count) === 1;
