@@ -697,6 +697,15 @@ describe('Heavy read admission budget', () => {
       // Invalid JSON would normally return 400; admission precedes parsing.
       expect(verify.statusCode).toBe(503);
       expect(verify.headers['retry-after']).toBe('2');
+      for (const operation of ['inspect', 'analyze', 'confirm']) {
+        const refused = await app.inject({
+          method: 'POST',
+          url: '/api/v1/geojson/' + operation,
+          headers: { 'content-type': 'application/json' },
+          payload: '{invalid',
+        });
+        expect(refused.statusCode).toBe(503);
+      }
       expect((await app.inject('/health')).statusCode).toBe(200);
       release();
       expect((await first).statusCode).toBe(200);
@@ -825,6 +834,15 @@ describe('Archive upload admission', () => {
         });
       expect((await verify('{invalid')).statusCode).toBe(400);
       expect((await verify('{}')).statusCode).toBe(422);
+      for (const operation of ['inspect', 'analyze', 'confirm']) {
+        const rejected = await app.inject({
+          method: 'POST',
+          url: '/api/v1/geojson/' + operation,
+          headers: { 'content-type': 'application/json' },
+          payload: '{invalid',
+        });
+        expect(rejected.statusCode).toBe(400);
+      }
       expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
     } finally {
       await app.close();
