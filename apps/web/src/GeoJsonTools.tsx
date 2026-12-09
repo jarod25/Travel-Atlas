@@ -1,3 +1,4 @@
+import { demoMode } from './deployment-mode';
 import { useMemo, useRef, useState } from 'react';
 import { Modal } from '@mantine/core';
 import { atlasApi } from './api';
@@ -146,6 +147,9 @@ export function GeoJsonTools({
     }),
     [features, selectedPoints, line],
   );
+
+  if (demoMode)
+    return <p className="muted">GeoJSON import and export are unavailable in this demo.</p>;
 
   return (
     <div className="geojson-actions">

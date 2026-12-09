@@ -106,6 +106,9 @@ jarod-kohler.dev. Intended hostnames are travel.jarod-kohler.com for production
 and travel.jarod-kohler.dev for the demo. travel.staging.jarod-kohler.dev is a
 provisional staging hostname, not a finalized DNS decision. Keep hostnames
 configurable. The portfolio CMS is separate from Travel Atlas; the owner
-signs in directly on the Travel Atlas production site to edit records.
+signs in directly at /admin on the Travel Atlas production site to edit
+records. No login button or administration link is shown on the public map.
+All editor paths remain under /admin and the API enforces authentication;
+keeping the path unlinked does not make it secret.
 Only production advertises the anonymous public view. No real publication or
 deployment is performed by this change.

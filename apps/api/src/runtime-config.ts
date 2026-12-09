@@ -10,3 +10,18 @@ export function databasePoolSize(value: string | undefined): number {
   }
   return size;
 }
+
+/** Separate explicit deployment identity from the connection string. */
+export function deploymentIdentity(env: NodeJS.ProcessEnv) {
+  const environment = env.ATLAS_ENVIRONMENT;
+  const database = env.ATLAS_EXPECTED_DATABASE ?? '';
+  const role = env.ATLAS_EXPECTED_ROLE ?? '';
+  if (environment !== 'production' && environment !== 'staging') {
+    throw new Error('ATLAS_ENVIRONMENT must be production or staging in owner mode');
+  }
+  const identifier = /^[a-z][a-z0-9_]{0,62}$/;
+  if (!identifier.test(database) || !identifier.test(role)) {
+    throw new Error('Explicit ATLAS_EXPECTED_DATABASE and ATLAS_EXPECTED_ROLE are required');
+  }
+  return { environment, database, role };
+}

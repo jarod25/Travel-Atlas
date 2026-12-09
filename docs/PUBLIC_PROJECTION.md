@@ -45,7 +45,11 @@ production deployment remain release gates.
 
 There are exactly three deployed environments: production, staging and demo.
 Production uses one origin and one normal web build: anonymous visitors see
-the public map; signing in on that same origin opens the private editor.
+the public map with no sign-in link. The owner navigates directly to `/admin`
+(on that same origin) to authenticate. Editor navigation remains under
+`/admin/`. The public map stays read-only even with an active owner session.
+The unlinked route is not a security boundary; all private API requests
+still require server-side authentication.
 Set ATLAS_ENVIRONMENT=production to enable the public view. Staging remains
 private with its own API, database and credentials. Demo remains a separate
 browser-only build on the owner's .dev domain. Hostnames remain configurable.

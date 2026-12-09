@@ -1,3 +1,4 @@
+import { demoMode } from './deployment-mode';
 import { useEffect, useRef, useState } from 'react';
 import { notifications } from '@mantine/notifications';
 import { atlasApi } from './api';
@@ -59,6 +60,8 @@ export function GeocodeSearch({
       setBusy(false);
     }
   }
+
+  if (demoMode) return <p className="muted">External place search is disabled in this demo.</p>;
 
   return (
     <section className="route-review" aria-label="External place search">

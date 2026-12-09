@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { App } from './App';
 import { PublicAtlas } from './PublicAtlas';
+import { accessScreen, adminBasePath } from './access-screen';
 
 type Session = { mode: 'local' | 'owner'; authenticated: boolean; publicView?: boolean };
 
@@ -32,7 +33,13 @@ export function OwnerAccess() {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [showLogin, setShowLogin] = useState(false);
+  const [pathname, setPathname] = useState(() => window.location.pathname);
+
+  useEffect(() => {
+    const updatePath = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', updatePath);
+    return () => window.removeEventListener('popstate', updatePath);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -67,8 +74,10 @@ export function OwnerAccess() {
     setError('');
     try {
       const next = await sessionRequest('logout');
-      setShowLogin(false);
-      if (next.publicView) window.history.replaceState(null, '', '/');
+      if (next.publicView) {
+        window.history.replaceState(null, '', '/');
+        setPathname('/');
+      }
       setSession(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Logout failed.');
@@ -78,8 +87,10 @@ export function OwnerAccess() {
   }
 
   if (!session) return <p role="status">{error || 'Checking access…'}</p>;
+  const screen = accessScreen(session, pathname);
+  if (screen === 'public') return <PublicAtlas />;
   if (session.mode === 'local') return <App />;
-  if (session.authenticated) {
+  if (screen === 'editor') {
     return (
       <>
         <div>
@@ -88,19 +99,7 @@ export function OwnerAccess() {
           </button>
           {error && <span role="alert">{error}</span>}
         </div>
-        <App />
-      </>
-    );
-  }
-  if (session.publicView && !showLogin) {
-    return (
-      <>
-        <div className="public-atlas">
-          <button type="button" onClick={() => setShowLogin(true)}>
-            Owner sign in
-          </button>
-        </div>
-        <PublicAtlas />
+        <App basePath={session.publicView ? adminBasePath : ''} />
       </>
     );
   }
@@ -112,7 +111,8 @@ export function OwnerAccess() {
           type="button"
           disabled={busy}
           onClick={() => {
-            setShowLogin(false);
+            window.history.replaceState(null, '', '/');
+            setPathname('/');
             setToken('');
             setError('');
           }}

@@ -43,3 +43,4 @@ export type { RouteTileQuery, RouteTileResult } from './route-tiles.js';
 export type { ExploreExportQuery } from './explore-export.js';
 export { ExploreBudgetError } from './explore-budget.js';
 export { archiveJsonChunks } from './archive-size.js';
+export { verifyDatabaseIdentity } from './database-identity.js';

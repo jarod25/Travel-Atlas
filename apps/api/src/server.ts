@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { createAtlasStore } from '@travel-atlas/database';
+import { createAtlasStore, verifyDatabaseIdentity } from '@travel-atlas/database';
 import { buildApp } from './app.js';
-import { databasePoolSize } from './runtime-config.js';
+import { databasePoolSize, deploymentIdentity } from './runtime-config.js';
 import { accessConfig } from './owner-access.js';
 
 // Load local development configuration without overriding environment variables.
@@ -18,7 +18,12 @@ if (!databaseUrl) {
 const port = Number(process.env.API_PORT ?? '3001');
 const host = process.env.API_HOST ?? '127.0.0.1';
 const access = accessConfig(process.env, host);
-const store = createAtlasStore(databaseUrl, databasePoolSize(process.env.ATLAS_DB_POOL_MAX));
+const poolSize = databasePoolSize(process.env.ATLAS_DB_POOL_MAX);
+if (access.mode === 'owner') {
+  const identity = deploymentIdentity(process.env);
+  await verifyDatabaseIdentity(databaseUrl, identity);
+}
+const store = createAtlasStore(databaseUrl, poolSize);
 const app = buildApp(store, undefined, access);
 
 app.addHook('onClose', async () => {

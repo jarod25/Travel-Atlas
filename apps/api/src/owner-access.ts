@@ -2,8 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 export type AccessConfig =
-  | { mode: 'local' }
-  | { mode: 'owner'; origin: string; tokenDigest: string; publicView?: boolean };
+  { mode: 'local' } | { mode: 'owner'; origin: string; tokenDigest: string; publicView?: boolean };
 
 const cookieName = '__Host-atlas-session';
 const lifetime = 12 * 60 * 60 * 1000;
