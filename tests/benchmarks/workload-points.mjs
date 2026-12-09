@@ -70,13 +70,17 @@ async function metrics(child) {
   return next;
 }
 
-async function request(address, path) {
+async function request(address, path, allowBusy) {
   const start = performance.now();
   const response = await fetch(address + path, { signal: AbortSignal.timeout(120000) });
-  assert.equal(response.status, 200, path);
+  if (allowBusy && response.status === 503) {
+    assert.ok(response.headers.get('retry-after'), 'Busy response must provide Retry-After');
+  } else {
+    assert.equal(response.status, 200, path);
+  }
   let bytes = 0;
   for await (const chunk of response.body) bytes += chunk.byteLength;
-  return { ms: performance.now() - start, bytes };
+  return { status: response.status, ms: performance.now() - start, bytes };
 }
 
 async function isolated(count, mode, concurrency) {
@@ -87,15 +91,19 @@ async function isolated(count, mode, concurrency) {
     const path = '/api/v1/explore/geojson' + (mode === 'overview' ? '?overview=true' : '');
     const start = performance.now();
     const responses = await Promise.all(
-      Array.from({ length: concurrency }, () => request(ready.address, path)),
+      Array.from({ length: concurrency }, () => request(ready.address, path, concurrency > 1)),
     );
     const wallMs = performance.now() - start;
+    const accepted = responses.filter((response) => response.status === 200).length;
+    assert.ok(accepted > 0, 'All overview requests were refused');
     const after = await metrics(child);
     console.log(
       JSON.stringify({
         count,
         mode,
         concurrency,
+        accepted,
+        busy: concurrency - accepted,
         wallMs,
         responses,
         startupRssMiB: ready.rssMiB,
