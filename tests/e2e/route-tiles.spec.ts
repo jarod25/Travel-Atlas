@@ -54,7 +54,13 @@ test('World map uses filtered vector detail and retains the simplified fallback 
     features: [
       {
         type: 'Feature',
-        geometry: { type: 'LineString', coordinates: [[0, 0], [1, 1]] },
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [0, 0],
+            [1, 1],
+          ],
+        },
         properties: { kind: 'route', tripId: 'synthetic', transportMode: 'train' },
       },
     ],
@@ -68,12 +74,14 @@ test('World map uses filtered vector detail and retains the simplified fallback 
   await page.goto('/');
   const inspect = () =>
     page.evaluate(() => {
-      const probe = (window as unknown as {
-        atlasTileProbe?: {
-          sources: Record<string, { tiles?: string[] }>;
-          layers: Record<string, { maxzoom?: number; minzoom?: number; 'source-layer'?: string }>;
-        };
-      }).atlasTileProbe;
+      const probe = (
+        window as unknown as {
+          atlasTileProbe?: {
+            sources: Record<string, { tiles?: string[] }>;
+            layers: Record<string, { maxzoom?: number; minzoom?: number; 'source-layer'?: string }>;
+          };
+        }
+      ).atlasTileProbe;
       return {
         template: probe?.sources['atlas-route-tiles']?.tiles?.[0],
         overviewMax: probe?.layers['atlas-routes']?.maxzoom,
@@ -88,22 +96,25 @@ test('World map uses filtered vector detail and retains the simplified fallback 
     detailSourceLayer: 'routes',
   });
   await page.getByLabel('Transport', { exact: true }).selectOption('train');
-  await expect.poll(async () => (await inspect()).template).toBe(
-    'atlasroute://{z}/{x}/{y}?transportMode=train',
-  );
+  await expect
+    .poll(async () => (await inspect()).template)
+    .toBe('atlasroute://{z}/{x}/{y}?transportMode=train');
   const requested = page.waitForRequest(
     '**/api/v1/explore/routes/tiles/8/129/120?transportMode=train',
   );
   await page.evaluate(async () => {
-    await (window as unknown as { atlasTileProbe: { request: () => Promise<void> } })
-      .atlasTileProbe.request();
+    await (
+      window as unknown as { atlasTileProbe: { request: () => Promise<void> } }
+    ).atlasTileProbe.request();
   });
   await requested;
-  await expect(page.getByText('Detailed route tiles are unavailable.', { exact: false })).toBeVisible();
+  await expect(
+    page.getByText('Detailed route tiles are unavailable.', { exact: false }),
+  ).toBeVisible();
   await expect.poll(async () => (await inspect()).overviewMax).toBe(24);
   await expect.poll(async () => (await inspect()).template).toBeUndefined();
   await page.getByRole('button', { name: 'Retry detailed routes' }).click();
-  await expect.poll(async () => (await inspect()).template).toBe(
-    'atlasroute://{z}/{x}/{y}?transportMode=train',
-  );
+  await expect
+    .poll(async () => (await inspect()).template)
+    .toBe('atlasroute://{z}/{x}/{y}?transportMode=train');
 });
