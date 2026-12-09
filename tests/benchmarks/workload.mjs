@@ -120,6 +120,38 @@ async function measure(child, address, path, repeats, expectedStatus = 200) {
   };
 }
 
+async function measureArchiveIsolated(count) {
+  const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit' });
+  try {
+    const ready = await nextMessage(child);
+    assert.equal(ready.type, 'ready');
+    const response = await fetchBytes(ready.address, '/api/v1/archives/native');
+    assert.ok([200, 422].includes(response.status), 'Unexpected archive status');
+    if (count === 100 || count === 1000) assert.equal(response.status, 200);
+    if (count >= 5000) assert.equal(response.status, 422);
+    const metric = nextMessage(child);
+    child.send('metrics');
+    const after = await metric;
+    console.log(
+      JSON.stringify({
+        mode: 'archive-isolated',
+        trips: count,
+        ...response,
+        startupRssMiB: ready.rssMiB,
+        peakRssMiB: after.peakRssMiB,
+        cpuMs: after.cpuMs - ready.cpuMs,
+      }),
+    );
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, 'exit');
+      if (child.connected) child.send('stop');
+      else child.kill('SIGTERM');
+      await stopped;
+    }
+  }
+}
+
 try {
   const [guard] = await sql`
     SELECT current_database() AS name,
@@ -144,6 +176,7 @@ try {
     assert.equal(Number(fixture.visits), count * 10);
     assert.equal(Number(fixture.legs), count * 9);
     assert.equal(Number(fixture.coordinates), count * 9 * pointsPerRoute);
+    await measureArchiveIsolated(count);
     const [ids] = await sql`
       SELECT md5('bench-trip-1')::uuid AS trip, md5('bench-day-1')::uuid AS day,
         md5('bench-leg-1-0')::uuid AS leg

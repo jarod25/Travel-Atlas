@@ -4,7 +4,12 @@ import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { randomUUID } from 'node:crypto';
-import { digest, exportArchive, restoreArchive } from '../../packages/database/src/archive';
+import {
+  digest,
+  exportArchive,
+  restoreArchive,
+  snapshotArchiveTable,
+} from '../../packages/database/src/archive';
 import { setDayArchivedWithRevision } from '../../packages/database/src/day-archive';
 import { connectTrips } from '../../packages/database/src/cross-trip-connection';
 import {
@@ -123,7 +128,7 @@ describe('Portable archive in isolated PostgreSQL databases', () => {
     });
     const [sourceEvidence] = await source
       .insert(evidence)
-      .values({ kind: 'document', description: 'Synthetic ticket' })
+      .values({ kind: 'document', description: 'Synthetic ticket 日本😀 "quoted" \\ path\nline' })
       .returning();
     await source.insert(evidenceLinks).values({
       evidenceId: sourceEvidence.id,
@@ -213,6 +218,29 @@ describe('Portable archive in isolated PostgreSQL databases', () => {
     expect(JSON.parse(archive.tables.visit_time_observations)).toHaveLength(1);
     expect(Object.keys(archive.tables)).not.toContain('app_settings');
     expect(archive.tables.evidence).toContain('9007199254740993');
+
+    // Byte accounting must match the pre-existing canonical JSONB text exactly,
+    // including multibyte names, escaped strings, empty tables and EWKB.
+    await source.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL TIME ZONE 'UTC'`);
+      await tx.execute(sql`SET LOCAL DateStyle = 'ISO, YMD'`);
+      for (const table of [
+        'evidence',
+        'route_versions',
+        'day_restore_legs',
+        'media_assets',
+      ] as const) {
+        const data = archive.tables[table];
+        const bytes = Buffer.byteLength(data, 'utf8');
+        expect((await snapshotArchiveTable(tx, table, bytes)).data).toBe(data);
+        await expect(snapshotArchiveTable(tx, table, bytes - 1)).rejects.toThrow('64 MiB');
+      }
+      await expect(snapshotArchiveTable(tx, 'route_versions', 32)).rejects.toThrow('64 MiB');
+      const [legacy] = await tx.execute(sql`
+        SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id)::text AS data FROM evidence t
+      `);
+      expect(legacy.data).toBe(archive.tables.evidence);
+    });
 
     // A checksum is integrity, not authorization: a correctly rehashed malicious
     // foreign key must still fail atomically, including rows inserted earlier.
