@@ -160,24 +160,44 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
     saveCandidate: (input, candidate) => saveCandidate(db, input, candidate),
     reviewCandidate: (id, proposalId, action) => reviewCandidate(db, id, proposalId, action),
     listTrips: async (includeArchived = false) => {
-      // Aggregate activity without mutating the parent Trip from child-table
-      // triggers, which could otherwise upgrade shared locks and deadlock.
-      const activity = sql<string>`GREATEST(
-        ${trips.updatedAt},
-        COALESCE((SELECT MAX(updated_at) FROM trip_days WHERE trip_id = ${trips.id}), ${trips.updatedAt}),
-        COALESCE((SELECT MAX(updated_at) FROM visits WHERE trip_id = ${trips.id}), ${trips.updatedAt}),
-        COALESCE((SELECT MAX(updated_at) FROM legs WHERE trip_id = ${trips.id}), ${trips.updatedAt})
-      )`;
+      // One grouped pass per child table, without mutating parent Trip revisions.
+      // Archived rows still contribute activity; only active days contribute dates.
       const directDates = db
         .select({
           tripId: tripDays.tripId,
-          start: sql<string | null>`MIN(${tripDays.localDate})::text`.as('start_date'),
-          end: sql<string | null>`MAX(${tripDays.localDate})::text`.as('end_date'),
+          start: sql<string | null>`(MIN(${tripDays.localDate}) FILTER (WHERE NOT ${tripDays.isArchived}))::text`.as(
+            'start_date',
+          ),
+          end: sql<string | null>`(MAX(${tripDays.localDate}) FILTER (WHERE NOT ${tripDays.isArchived}))::text`.as(
+            'end_date',
+          ),
+          activity: sql<string>`MAX(${tripDays.updatedAt})`.as('day_activity'),
         })
         .from(tripDays)
-        .where(eq(tripDays.isArchived, false))
         .groupBy(tripDays.tripId)
         .as('direct_dates');
+      const visitActivity = db
+        .select({
+          tripId: visits.tripId,
+          activity: sql<string>`MAX(${visits.updatedAt})`.as('visit_activity'),
+        })
+        .from(visits)
+        .groupBy(visits.tripId)
+        .as('visit_activity');
+      const legActivity = db
+        .select({
+          tripId: legs.tripId,
+          activity: sql<string>`MAX(${legs.updatedAt})`.as('leg_activity'),
+        })
+        .from(legs)
+        .groupBy(legs.tripId)
+        .as('leg_activity');
+      const activity = sql<string>`GREATEST(
+        ${trips.updatedAt},
+        ${directDates.activity},
+        ${visitActivity.activity},
+        ${legActivity.activity}
+      )`;
       const rows = await db
         .select({
           id: trips.id,
@@ -194,6 +214,8 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
         })
         .from(trips)
         .leftJoin(directDates, eq(trips.id, directDates.tripId))
+        .leftJoin(visitActivity, eq(trips.id, visitActivity.tripId))
+        .leftJoin(legActivity, eq(trips.id, legActivity.tripId))
         .orderBy(sql`${activity} DESC`, asc(trips.title));
       // Keep all hierarchy rows until date and archive propagation is complete.
       return rollupTripBounds(rows).filter((row) => includeArchived || !row.isArchived);

@@ -26,6 +26,48 @@ afterAll(async () => {
 });
 
 describe('Trip activity ordering', () => {
+  it('preserves empty trips and archived activity without including archived dates', async () => {
+    const [empty] = await db.insert(trips).values({ title: 'Synthetic empty activity' }).returning();
+    const [trip] = await db.insert(trips).values({ title: 'Synthetic mixed activity' }).returning();
+    tripIds.push(empty.id, trip.id);
+    await db.insert(tripDays).values({
+      tripId: trip.id,
+      position: 0,
+      localDate: '2026-02-01',
+    });
+    const [archived] = await db
+      .insert(tripDays)
+      .values({ tripId: trip.id, position: 1, localDate: '2026-01-01', isArchived: true })
+      .returning();
+    await db.update(tripDays).set({ localDate: '2025-01-01' }).where(eq(tripDays.id, archived.id));
+    const expected = await client`
+      SELECT t.id, GREATEST(t.updated_at,
+        COALESCE((SELECT MAX(updated_at) FROM trip_days WHERE trip_id = t.id), t.updated_at),
+        COALESCE((SELECT MAX(updated_at) FROM visits WHERE trip_id = t.id), t.updated_at),
+        COALESCE((SELECT MAX(updated_at) FROM legs WHERE trip_id = t.id), t.updated_at)
+      )::text AS activity
+      FROM trips t WHERE t.id IN (${empty.id}, ${trip.id})
+    `;
+    const rows = (await store.listTrips(true)) as Array<{
+      id: string;
+      computedStartDate: string | null;
+      computedEndDate: string | null;
+      lastActivityAt: string;
+    }>;
+    expect(rows.find((row) => row.id === empty.id)).toMatchObject({
+      computedStartDate: null,
+      computedEndDate: null,
+    });
+    expect(rows.find((row) => row.id === trip.id)).toMatchObject({
+      computedStartDate: '2026-02-01',
+      computedEndDate: '2026-02-01',
+    });
+    for (const row of expected) {
+      const actual = rows.find((item) => item.id === row.id);
+      expect(new Date(actual!.lastActivityAt).getTime()).toBe(new Date(row.activity).getTime());
+    }
+  });
+
   it('counts a Leg edit as activity on its Trip without changing the Trip revision', async () => {
     const [first] = await db.insert(trips).values({ title: 'Synthetic active trip' }).returning();
     const [second] = await db.insert(trips).values({ title: 'Synthetic other trip' }).returning();
@@ -51,7 +93,7 @@ describe('Trip activity ordering', () => {
       revision: number;
       lastActivityAt: string;
     }>;
-    const own = rows.filter((row) => tripIds.includes(row.id));
+    const own = rows.filter((row) => row.id === first.id || row.id === second.id);
     expect(own[0].id).toBe(first.id);
     expect(typeof own[0].lastActivityAt).toBe('string');
     expect(own[0].revision).toBe(1);
