@@ -401,7 +401,11 @@ export function MapCanvas({
                 ]),
               );
               if (kind) properties.kind = kind;
-              if (layer === 'atlas-overview-clusters' && latestZoomOverview.current && event.lngLat) {
+              if (
+                layer === 'atlas-overview-clusters' &&
+                latestZoomOverview.current &&
+                event.lngLat
+              ) {
                 created?.easeTo({
                   center: [event.lngLat.lng, event.lngLat.lat],
                   zoom: routeTileMinZoom + 2,
