@@ -196,7 +196,9 @@ test('Tile-only world overview retains route export and does not report an empty
   );
   await page.goto('/');
   await expect(page.getByText('Too many routes for the overview.', { exact: false })).toBeVisible();
-  await expect(page.getByText('No recorded geographic coordinates', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('No recorded geographic coordinates', { exact: false })).toHaveCount(
+    0,
+  );
   await expect(page.getByRole('button', { name: 'Export visible GeoJSON' })).toBeEnabled();
   await expect
     .poll(() =>
