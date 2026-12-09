@@ -88,12 +88,7 @@ function geometry(value: unknown): RouteGeometry {
 }
 
 export function createProviders(config: ProviderConfig, fetcher: typeof fetch = fetch) {
-  async function json(
-    base: string,
-    path: string,
-    params: URLSearchParams,
-    userAgent?: string,
-  ) {
+  async function json(base: string, path: string, params: URLSearchParams, userAgent?: string) {
     if (!base) throw new ProviderError('This geographic provider is not configured', 503);
     try {
       const url = new URL(path, base.endsWith('/') ? base : base + '/');
