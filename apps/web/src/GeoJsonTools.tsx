@@ -15,11 +15,13 @@ export function GeoJsonTools({
   leg,
   disabled = false,
   exportFeatures,
+  loadExportFeatures,
   onImported,
 }: {
   leg?: LegRow;
   disabled?: boolean;
   exportFeatures?: FeatureCollection;
+  loadExportFeatures?: () => Promise<FeatureCollection>;
   onImported: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -32,6 +34,8 @@ export function GeoJsonTools({
   const [reviewed, setReviewed] = useState<GeoJsonRequest | null>(null);
   const [result, setResult] = useState<GeoJsonResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [error, setError] = useState('');
   const [refreshError, setRefreshError] = useState(false);
   const selectablePoints = useMemo(
@@ -70,9 +74,13 @@ export function GeoJsonTools({
     }
   }
 
-  function download() {
-    if (!exportFeatures) return;
-    const blob = new Blob([JSON.stringify(exportFeatures, null, 2)], {
+  async function download() {
+    setExporting(true);
+    setExportError('');
+    try {
+      const original = loadExportFeatures ? await loadExportFeatures() : exportFeatures;
+      if (!original) return;
+      const blob = new Blob([JSON.stringify(original)], {
       type: 'application/geo+json',
     });
     const url = URL.createObjectURL(blob);
@@ -80,7 +88,12 @@ export function GeoJsonTools({
     anchor.href = url;
     anchor.download = 'travel-atlas-visible.geojson';
     anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'GeoJSON export failed');
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function selectFile(file: File) {
@@ -158,11 +171,15 @@ export function GeoJsonTools({
       >
         Import GeoJSON
       </button>
-      {exportFeatures && (
-        <button onClick={download} disabled={!exportFeatures.features.length}>
-          Export visible GeoJSON
+      {(exportFeatures || loadExportFeatures) && (
+        <button
+          onClick={() => void download()}
+          disabled={exporting || (!loadExportFeatures && !exportFeatures?.features.length)}
+        >
+          {exporting ? 'Exporting original GeoJSON…' : 'Export visible GeoJSON'}
         </button>
       )}
+      {exportError && <p role="alert">{exportError}</p>}
       <Modal
         opened={open}
         onClose={() => {
