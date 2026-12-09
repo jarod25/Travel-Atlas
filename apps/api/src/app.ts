@@ -6,6 +6,7 @@ import {
   ArchiveError,
   archiveLimit,
   GeoJsonError,
+  ExploreBudgetError,
   inspectArchive,
   inspectGeoJson,
   validRouteTile,
@@ -1246,7 +1247,16 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
     },
     async (request, reply) => {
       const { tripId, overview, cell, fromDate, toDate, transportMode, confidence } = request.query;
-      if (!overview) return store.getExplore(tripId);
+      if (!overview) {
+        try {
+          return await store.getExplore(tripId);
+        } catch (error) {
+          if (error instanceof ExploreBudgetError) {
+            return reply.code(413).send({ error: error.message });
+          }
+          throw error;
+        }
+      }
       let region;
       if (cell) {
         const [level, x, y] = cell.split(':').map(Number);
