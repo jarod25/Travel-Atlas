@@ -166,13 +166,16 @@ try {
         assert.equal(response.status, 200);
         const collection = await response.json();
         assert.equal(collection.features.length, count * 19);
-        const overviewResponse = await fetch(ready.address + '/api/v1/explore/geojson?overview=true');
+        const overviewResponse = await fetch(
+          ready.address + '/api/v1/explore/geojson?overview=true',
+        );
         assert.equal(overviewResponse.status, 200);
         const overview = await overviewResponse.json();
         assert.equal(
           overview.features.reduce((sum, feature) => {
             if (feature.properties.kind === 'visit') return sum + 1;
-            if (feature.properties.kind === 'cluster') return sum + Number(feature.properties.pointCount);
+            if (feature.properties.kind === 'cluster')
+              return sum + Number(feature.properties.pointCount);
             return sum;
           }, 0),
           count * 10,
