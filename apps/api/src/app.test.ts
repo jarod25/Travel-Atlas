@@ -629,3 +629,23 @@ describe('Native archive API', () => {
     }
   });
 });
+
+describe('Explore scope API', () => {
+  it('forwards a valid trip scope and rejects an invalid scope', async () => {
+    const scopes: Array<string | undefined> = [];
+    const store = stub();
+    store.getExplore = async (scope) => {
+      scopes.push(scope);
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    try {
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+      expect((await app.inject('/api/v1/explore/geojson?tripId=' + tripId)).statusCode).toBe(200);
+      expect((await app.inject('/api/v1/explore/geojson?tripId=invalid')).statusCode).toBe(400);
+      expect(scopes).toEqual([undefined, tripId]);
+    } finally {
+      await app.close();
+    }
+  });
+});
