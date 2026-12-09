@@ -1934,7 +1934,10 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                   </button>
                   <button
                     disabled={
-                      demoMode || pending || selectedTrip?.isArchived || selectedTrip?.archivedByParent
+                      demoMode ||
+                      pending ||
+                      selectedTrip?.isArchived ||
+                      selectedTrip?.archivedByParent
                     }
                     onClick={() => void toggleDayArchive()}
                   >
@@ -1948,29 +1951,33 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                   Historical Legs remain saved.
                 </p>
               )}
-              {!demoMode && selectedDay && !dayReadOnly && followingDay && !followingDay.isArchived && (
-                <div className="connect-day">
-                  <span>
-                    {outgoingCrossDay
-                      ? 'The selected day is connected to the next day.'
-                      : timeline?.visits.length && nextDayFirstVisit
-                        ? 'Suggested connection: last recorded Visit → first Visit of the next day. Review before creating.'
-                        : 'No complete candidate endpoints recorded; no connection is suggested.'}
-                  </span>
-                  {outgoingCrossDay ? (
-                    <button disabled={pending} onClick={() => void disconnectFromFollowingDay()}>
-                      Disconnect from next day
-                    </button>
-                  ) : (
-                    <button
-                      disabled={pending || !timeline?.visits.length || !nextDayFirstVisit}
-                      onClick={() => void connectToFollowingDay()}
-                    >
-                      Connect to next day
-                    </button>
-                  )}
-                </div>
-              )}
+              {!demoMode &&
+                selectedDay &&
+                !dayReadOnly &&
+                followingDay &&
+                !followingDay.isArchived && (
+                  <div className="connect-day">
+                    <span>
+                      {outgoingCrossDay
+                        ? 'The selected day is connected to the next day.'
+                        : timeline?.visits.length && nextDayFirstVisit
+                          ? 'Suggested connection: last recorded Visit → first Visit of the next day. Review before creating.'
+                          : 'No complete candidate endpoints recorded; no connection is suggested.'}
+                    </span>
+                    {outgoingCrossDay ? (
+                      <button disabled={pending} onClick={() => void disconnectFromFollowingDay()}>
+                        Disconnect from next day
+                      </button>
+                    ) : (
+                      <button
+                        disabled={pending || !timeline?.visits.length || !nextDayFirstVisit}
+                        onClick={() => void connectToFollowingDay()}
+                      >
+                        Connect to next day
+                      </button>
+                    )}
+                  </div>
+                )}
               <div className="mobile-tabs" aria-label="Editor panels">
                 <button
                   className={mobilePanel === 'timeline' ? 'selected' : ''}
@@ -2354,7 +2361,9 @@ export function App({ basePath = '' }: { basePath?: string } = {}) {
                         <option value="estimated">Estimated</option>
                         <option value="confirmed">Confirmed</option>
                       </select>
-                      {demoMode && <p className="muted">Advanced time editing is unavailable in the demo.</p>}
+                      {demoMode && (
+                        <p className="muted">Advanced time editing is unavailable in the demo.</p>
+                      )}
                       <details className="time-details" hidden={demoMode}>
                         <summary>Departure and arrival times (optional)</summary>
                         <p className="muted">

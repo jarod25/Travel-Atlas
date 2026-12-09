@@ -112,3 +112,13 @@ All editor paths remain under /admin and the API enforces authentication;
 keeping the path unlinked does not make it secret.
 Only production advertises the anonymous public view. No real publication or
 deployment is performed by this change.
+
+## Expired owner sessions
+
+The server reports the remaining absolute session lifetime. The editor closes
+when the local timer expires, a protected request receives an explicit owner
+session denial, or a session check on focus/visibility detects revocation.
+The same admin URL remains available for reauthentication. Unsaved edits may
+be lost; mutations are never automatically replayed. A transient network
+failure alone does not imply logout. There is no periodic polling of idle
+public or private browsers. The server remains the authority on expiry.

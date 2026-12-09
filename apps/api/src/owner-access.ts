@@ -80,10 +80,10 @@ export function registerOwnerAccess(
     }
   }
 
-  function authenticated(request: FastifyRequest) {
+  function expiresInMs(request: FastifyRequest) {
     prune();
     const key = sessionKey(request);
-    return key !== null && sessions.has(key);
+    return key === null ? 0 : Math.max(0, (sessions.get(key) ?? 0) - now());
   }
 
   app.addHook('onRequest', async (request, reply) => {
@@ -95,9 +95,16 @@ export function registerOwnerAccess(
       return reply.code(403).send({ error: 'Invalid request origin' });
     }
     if (read && route === '/api/v1/auth/session') return;
-    if (request.method === 'POST' && route === '/api/v1/auth/login') return;
-    if (!authenticated(request)) {
-      return reply.code(401).send({ error: 'Owner authentication required' });
+    if (
+      request.method === 'POST' &&
+      (route === '/api/v1/auth/login' || route === '/api/v1/auth/logout')
+    )
+      return;
+    if (!expiresInMs(request)) {
+      return reply
+        .header('X-Atlas-Session-Required', '1')
+        .code(401)
+        .send({ error: 'Owner authentication required' });
     }
   });
 
@@ -106,11 +113,15 @@ export function registerOwnerAccess(
     return payload;
   });
 
-  app.get('/api/v1/auth/session', async (request) => ({
-    mode: 'owner',
-    authenticated: authenticated(request),
-    publicView: config.publicView === true,
-  }));
+  app.get('/api/v1/auth/session', async (request) => {
+    const remaining = expiresInMs(request);
+    return {
+      mode: 'owner',
+      authenticated: remaining > 0,
+      publicView: config.publicView === true,
+      ...(remaining > 0 ? { expiresInMs: remaining } : {}),
+    };
+  });
 
   app.post<{ Body: { token: string } }>(
     '/api/v1/auth/login',
@@ -152,7 +163,12 @@ export function registerOwnerAccess(
       const session = randomBytes(32).toString('base64url');
       sessions.set(hash(session), now() + lifetime);
       reply.header('Set-Cookie', sessionCookie(session, lifetime / 1000));
-      return { mode: 'owner', authenticated: true, publicView: config.publicView === true };
+      return {
+        mode: 'owner',
+        authenticated: true,
+        publicView: config.publicView === true,
+        expiresInMs: lifetime,
+      };
     },
   );
 

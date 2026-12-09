@@ -1,5 +1,6 @@
 import { demoMode } from './deployment-mode';
 import { createDemoTransport } from './demo-transport';
+import { ownerFetch } from './session-boundary';
 
 const prefix = '/api/v1';
 
@@ -412,4 +413,4 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
   };
 }
 
-export const atlasApi = createAtlasApi(demoMode ? createDemoTransport() : undefined);
+export const atlasApi = createAtlasApi(demoMode ? createDemoTransport() : ownerFetch);
