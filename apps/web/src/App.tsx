@@ -708,14 +708,10 @@ export function App() {
     [features, tripId, trips, view, filterFrom, filterTo, filterMode, filterConfidence],
   );
 
-  useEffect(() => setSelectedMapItem(null), [
-    tripId,
-    view,
-    filterFrom,
-    filterTo,
-    filterMode,
-    filterConfidence,
-  ]);
+  useEffect(
+    () => setSelectedMapItem(null),
+    [tripId, view, filterFrom, filterTo, filterMode, filterConfidence],
+  );
 
   useEffect(
     () => setRoutePreview(null),

@@ -82,13 +82,23 @@ test('Mobile selection opens details and never shows another day while loading',
   page,
   request,
 }) => {
-  const root = await (await request.post('/api/v1/trips', {
-    data: { title: 'Synthetic mobile selection ' + Date.now() },
-  })).json();
-  const first = await seedMappedSubtrip(request, 'Synthetic mobile first', root.id, 'First point', [7, 47]);
-  const secondDay = await (await request.post('/api/v1/trips/' + first.tripId + '/days', {
-    data: { localDate: '2026-09-13' },
-  })).json();
+  const root = await (
+    await request.post('/api/v1/trips', {
+      data: { title: 'Synthetic mobile selection ' + Date.now() },
+    })
+  ).json();
+  const first = await seedMappedSubtrip(
+    request,
+    'Synthetic mobile first',
+    root.id,
+    'First point',
+    [7, 47],
+  );
+  const secondDay = await (
+    await request.post('/api/v1/trips/' + first.tripId + '/days', {
+      data: { localDate: '2026-09-13' },
+    })
+  ).json();
   const secondVisit = await request.post(
     '/api/v1/trips/' + first.tripId + '/days/' + secondDay.id + '/visits',
     { data: {} },
@@ -98,11 +108,15 @@ test('Mobile selection opens details and never shows another day while loading',
   await page.goto('/trips/' + first.tripId + '?day=' + first.dayId);
   await expect(page.locator('.visit-row .visit-title')).toContainText('First point');
   await page.locator('.visit-row .visit-title').click();
-  await expect(page.locator('.details-panel').getByRole('heading', { name: 'First point' })).toBeVisible();
+  await expect(
+    page.locator('.details-panel').getByRole('heading', { name: 'First point' }),
+  ).toBeVisible();
   await expect(page.locator('.editor-map')).toBeVisible();
   await page.getByRole('button', { name: 'Timeline', exact: true }).click();
   let release = () => {};
-  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route('**/days/' + secondDay.id + '/timeline', async (route) => {
     await gate;
     await route.continue();

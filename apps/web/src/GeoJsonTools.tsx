@@ -273,11 +273,7 @@ export function GeoJsonTools({
               <p>All newly imported geometry is Unknown until independently established.</p>
               {preview.features.length > 0 && (
                 <div className="geojson-preview">
-                  <MapCanvas
-                    data={preview}
-                    label="GeoJSON import preview"
-                    focusKey={plan.token}
-                  />
+                  <MapCanvas data={preview} label="GeoJSON import preview" focusKey={plan.token} />
                 </div>
               )}
               <button
