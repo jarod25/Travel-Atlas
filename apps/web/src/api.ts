@@ -85,7 +85,12 @@ export interface RouteList {
     parameters: Record<string, unknown>;
     acceptedRouteVersionId: string | null;
   })[];
-  versions: (RouteItem & { versionNumber: number; confidence: string; origin: string })[];
+  versions: (RouteItem & {
+    versionNumber: number;
+    confidence: string;
+    origin: string;
+    canSelect: boolean;
+  })[];
 }
 export interface GeocodeResult {
   name: string;
@@ -127,6 +132,12 @@ function post<T>(path: string, payload: unknown) {
 }
 export const atlasApi = {
   routes: (id: string) => request<RouteList>(`/legs/${id}/routes`),
+  selectRoute: (id: string, revision: number, versionId: string) =>
+    request<unknown>(`/legs/${id}/selected-route`, {
+      method: 'PATCH',
+      headers: { 'If-Match': `"${revision}"` },
+      body: JSON.stringify({ versionId }),
+    }),
   calculateRoute: (id: string, railProfile: string, waypoints: [number, number][] = []) =>
     post<{ id: string }>(`/legs/${id}/route-proposals`, { railProfile, waypoints }),
   reviewRoute: (id: string, proposalId: string, action: 'accept' | 'reject') =>

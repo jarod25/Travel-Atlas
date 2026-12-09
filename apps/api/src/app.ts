@@ -904,6 +904,48 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
       return result ?? reply.code(404).send({ error: 'Leg not found' });
     },
   );
+  app.patch<{
+    Params: { legId: string };
+    Headers: { 'if-match'?: string };
+    Body: { versionId: string };
+  }>(
+    '/api/v1/legs/:legId/selected-route',
+    {
+      schema: {
+        params: legParams,
+        body: {
+          type: 'object',
+          required: ['versionId'],
+          additionalProperties: false,
+          properties: { versionId: uuid },
+        },
+      },
+    },
+    async (request, reply) => {
+      const header = request.headers['if-match'];
+      if (!header) return reply.code(428).send({ error: 'If-Match is required' });
+      const match = /^"([1-9][0-9]*)"$/.exec(header);
+      if (!match || !Number.isSafeInteger(Number(match[1]))) {
+        return reply.code(400).send({ error: 'Invalid revision' });
+      }
+      const result = await store.selectRouteVersion(
+        request.params.legId,
+        request.body.versionId,
+        Number(match[1]),
+      );
+      if (result.status === 'missing') return reply.code(404).send({ error: 'Route not found' });
+      if (result.status === 'conflict') {
+        return reply
+          .code(412)
+          .header('ETag', '"' + result.currentRevision + '"')
+          .send({ error: 'Leg was modified; reload before selecting a route' });
+      }
+      if (result.status !== 'ok') {
+        return reply.code(409).send({ error: 'Route does not match the current saved endpoints' });
+      }
+      return reply.header('ETag', '"' + result.revision + '"').send(result);
+    },
+  );
   app.post<{
     Params: { legId: string };
     Body: { railProfile?: RailProfile; waypoints?: [number, number][] };

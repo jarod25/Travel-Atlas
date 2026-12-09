@@ -11,6 +11,7 @@ function stub(): AtlasStore {
   return {
     routeInput: async () => null,
     listRoutes: async () => null,
+    selectRouteVersion: async () => ({ status: 'missing' }),
     saveCandidate: async () => ({ status: 'stale' }),
     reviewCandidate: async () => ({ status: 'missing' }),
     listTrips: async () => [{ id: tripId, title: 'Synthetic' }],
@@ -519,6 +520,33 @@ describe('Provider routing API', () => {
       });
       expect(response.statusCode).toBe(200);
       expect(saved).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Historical route selection', () => {
+  it('requires a revision and reports a stale edit without selecting a version', async () => {
+    const store = stub();
+    store.selectRouteVersion = async (_id, _version, revision) => ({
+      status: 'conflict',
+      currentRevision: revision + 1,
+    });
+    const app = buildApp(store);
+    try {
+      const url = `/api/v1/legs/${visitId}/selected-route`;
+      const payload = { versionId: dayId };
+      const missing = await app.inject({ method: 'PATCH', url, payload });
+      expect(missing.statusCode).toBe(428);
+      const stale = await app.inject({
+        method: 'PATCH',
+        url,
+        payload,
+        headers: { 'if-match': '"1"' },
+      });
+      expect(stale.statusCode).toBe(412);
+      expect(stale.headers.etag).toBe('"2"');
     } finally {
       await app.close();
     }

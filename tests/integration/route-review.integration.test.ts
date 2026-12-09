@@ -9,6 +9,7 @@ import {
   reviewCandidate,
   routeInput,
   saveCandidate,
+  selectRouteVersion,
 } from '../../packages/database/src/route-provider-repository';
 import {
   legs,
@@ -247,6 +248,38 @@ describe('Provider candidates', () => {
     expect(routes?.versions[0].confidence).toBe('estimated');
     expect(routes?.selectedVersionId).toBe(routes?.versions[0].id);
     expect(routes?.proposals[0].acceptedRouteVersionId).toBe(routes?.selectedVersionId);
+  });
+
+  it('restores a compatible historical version and rejects stale selection', async () => {
+    const f = await providerFixture();
+    const one = await saveCandidate(db, f.input, candidate);
+    if (one.status !== 'ok') throw new Error('Expected proposal');
+    const first = await reviewCandidate(db, f.leg.id, one.id, 'accept');
+    if (first.status !== 'ok') throw new Error('Expected accepted version');
+    const two = await saveCandidate(db, f.input, { ...candidate, waypoints: [[0.2, 0.5]] });
+    if (two.status !== 'ok') throw new Error('Expected proposal');
+    const second = await reviewCandidate(db, f.leg.id, two.id, 'accept');
+    if (second.status !== 'ok') throw new Error('Expected accepted version');
+    const [leg] = await db.select().from(legs).where(eq(legs.id, f.leg.id));
+    expect(leg.selectedRouteVersionId).toBe(second.id);
+    expect(await selectRouteVersion(db, leg.id, first.id, leg.revision - 1)).toEqual({
+      status: 'conflict',
+      currentRevision: leg.revision,
+    });
+    const selected = await selectRouteVersion(db, leg.id, first.id, leg.revision);
+    expect(selected).toEqual({ status: 'ok', revision: leg.revision + 1 });
+    const routes = await listRoutes(db, leg.id);
+    expect(routes?.selectedVersionId).toBe(first.id);
+    expect(routes?.versions).toHaveLength(2);
+    expect(routes?.versions.every((version) => version.canSelect === true)).toBe(true);
+    await db
+      .update(places)
+      .set({ location: [0.1, 0.1] })
+      .where(eq(places.id, f.endpoints[0].id));
+    expect(await selectRouteVersion(db, leg.id, second.id, leg.revision + 1)).toEqual({
+      status: 'stale',
+    });
+    expect((await listRoutes(db, leg.id))?.selectedVersionId).toBe(first.id);
   });
 
   it('records intermediate waypoints with the accepted version', async () => {

@@ -101,10 +101,15 @@ new Unknown draft rather than guessing which journey was intended.
 saved versions, and the selected version ID. `POST /api/v1/legs/:legId/route-proposals`
 calculates from saved endpoints, with optional `railProfile` (`non_tgv` or
 `tgv_all`) and up to 12 ordered `waypoints` ([longitude, latitude]). Invalid or unsupported inputs return 422, disabled providers
-503, and provider failure 502. A stale calculation returns 409.
+503, provider failure 502, and provider timeout 504. A stale calculation returns 409.
 `POST /api/v1/legs/:legId/route-proposals/:proposalId/review` accepts an
 `action` of `accept` or `reject`; only a current proposal can change
 the selected route. Repeated acceptance does not duplicate a version.
+`PATCH /api/v1/legs/:legId/selected-route` takes `versionId` and requires an
+`If-Match` Leg revision. It reselects an existing accepted version only when
+its recorded endpoint/transport snapshot matches the current inputs. No new
+version is created and no certainty is promoted. Missing/obsolete selections
+return 404/409; a stale revision returns 412.
 
 `GET /api/v1/providers/geocode?q=...` returns estimated candidates from
 the configured Photon server, and `POST /api/v1/places/geocoded` explicitly
