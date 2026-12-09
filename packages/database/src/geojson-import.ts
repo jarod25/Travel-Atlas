@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { evidence, evidenceLinks, legs, places, routeProposals, routeVersions } from './schema.js';
@@ -369,8 +369,56 @@ export async function confirmGeoJson(
       duplicatesSkipped: plan.review.duplicateCount,
       selectedVersionId: null,
     };
+    // Assign identities before insertion so references never depend on SQL
+    // RETURNING order. Keep all three batches inside the reviewed transaction.
+    const pointWrites = plan.review.items.flatMap((item) => {
+      if (item.status !== 'create' || item.kind !== 'point') return [];
+      const feature = plan.features[item.index];
+      if (feature.geometry?.type !== 'Point') throw new GeoJsonError('Missing reviewed Point');
+      return [
+        {
+          placeId: randomUUID(),
+          evidenceId: randomUUID(),
+          index: item.index,
+          name: feature.name,
+          location: feature.geometry.coordinates,
+        },
+      ];
+    });
+    if (pointWrites.length) {
+      await tx.insert(evidence).values(
+        pointWrites.map((point) => ({
+        id: point.evidenceId,
+        kind: 'document' as const,
+        description: 'Explicit GeoJSON import',
+        reference: plan.sourceName,
+        metadata: {
+          format: 'GeoJSON',
+          documentSha256: plan.documentSha256,
+          featureIndex: point.index,
+        },
+        })),
+      );
+      await tx.insert(places).values(
+        pointWrites.map((point) => ({
+        id: point.placeId,
+        name: point.name,
+        location: point.location,
+        locationConfidence: 'unknown' as const,
+        })),
+      );
+      await tx.insert(evidenceLinks).values(
+        pointWrites.map((point) => ({
+        evidenceId: point.evidenceId,
+        placeId: point.placeId,
+        fieldName: 'location',
+        confidence: 'unknown' as const,
+        })),
+      );
+      result.placesCreated = pointWrites.length;
+    }
     for (const item of plan.review.items) {
-      if (item.status !== 'create') continue;
+      if (item.status !== 'create' || item.kind !== 'route') continue;
       const feature = plan.features[item.index];
       if (!feature.geometry) throw new GeoJsonError('Missing reviewed geometry');
       const [source] = await tx
@@ -387,64 +435,47 @@ export async function confirmGeoJson(
           },
         })
         .returning();
-      if (feature.geometry.type === 'Point') {
-        const [place] = await tx
-          .insert(places)
-          .values({
-            name: feature.name,
-            location: feature.geometry.coordinates,
-            locationConfidence: 'unknown',
-          })
-          .returning();
-        await tx.insert(evidenceLinks).values({
-          evidenceId: source.id,
-          placeId: place.id,
-          fieldName: 'location',
+      if (feature.geometry.type === 'Point') throw new GeoJsonError('Missing reviewed Line');
+      if (!plan.input || plan.revision === null) throw new GeoJsonError('Missing Leg mapping');
+      const [leg] = await tx.select().from(legs).where(eq(legs.id, plan.input.legId));
+      const [maximum] = await tx.execute(sql`
+        SELECT COALESCE(MAX(version_number), 0)::int AS number
+        FROM route_versions WHERE leg_id = ${leg.id}
+      `);
+      const geometry = geoSql(feature.geometry);
+      const [version] = await tx
+        .insert(routeVersions)
+        .values({
+          tripId: leg.tripId,
+          legId: leg.id,
+          versionNumber: Number(maximum.number) + 1,
+          geometry,
           confidence: 'unknown',
-        });
-        result.placesCreated++;
-      } else {
-        if (!plan.input || plan.revision === null) throw new GeoJsonError('Missing Leg mapping');
-        const [leg] = await tx.select().from(legs).where(eq(legs.id, plan.input.legId));
-        const [maximum] = await tx.execute(sql`
-          SELECT COALESCE(MAX(version_number), 0)::int AS number
-          FROM route_versions WHERE leg_id = ${leg.id}
-        `);
-        const geometry = geoSql(feature.geometry);
-        const [version] = await tx
-          .insert(routeVersions)
-          .values({
-            tripId: leg.tripId,
-            legId: leg.id,
-            versionNumber: Number(maximum.number) + 1,
-            geometry,
-            confidence: 'unknown',
-            origin: null,
-            distanceMeters: sql`ST_Length((${geometry})::geography)`,
-            provider: 'geojson-import',
-          })
-          .returning();
-        await tx.insert(evidenceLinks).values({
-          evidenceId: source.id,
-          routeVersionId: version.id,
-          fieldName: 'geometry',
-          confidence: 'unknown',
-        });
-        await tx
-          .update(legs)
-          .set({
-            selectedRouteVersionId: version.id,
-            geometryConfidence: 'unknown',
-            revision: leg.revision + 1,
-          })
-          .where(eq(legs.id, leg.id));
-        await tx
-          .update(routeProposals)
-          .set({ status: 'invalidated', reviewedAt: new Date() })
-          .where(and(eq(routeProposals.legId, leg.id), eq(routeProposals.status, 'pending')));
-        result.routesCreated++;
-        result.selectedVersionId = version.id;
-      }
+          origin: null,
+          distanceMeters: sql`ST_Length((${geometry})::geography)`,
+          provider: 'geojson-import',
+        })
+        .returning();
+      await tx.insert(evidenceLinks).values({
+        evidenceId: source.id,
+        routeVersionId: version.id,
+        fieldName: 'geometry',
+        confidence: 'unknown',
+      });
+      await tx
+        .update(legs)
+        .set({
+          selectedRouteVersionId: version.id,
+          geometryConfidence: 'unknown',
+          revision: leg.revision + 1,
+        })
+        .where(eq(legs.id, leg.id));
+      await tx
+        .update(routeProposals)
+        .set({ status: 'invalidated', reviewedAt: new Date() })
+        .where(and(eq(routeProposals.legId, leg.id), eq(routeProposals.status, 'pending')));
+      result.routesCreated++;
+      result.selectedVersionId = version.id;
     }
     return result;
   });

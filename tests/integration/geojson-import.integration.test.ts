@@ -101,6 +101,22 @@ describe('GeoJSON import review and atomic confirmation', () => {
     expect(plan.duplicateCount).toBe(1);
     expect(plan.conflictCount).toBe(1);
     expect(plan.createCount).toBe(248);
+    const approved = { ...request, allowDistinct: true };
+    const reviewed = await analyzeGeoJson(db, approved);
+    const imported = await confirmGeoJson(db, approved, reviewed.token);
+    expect(imported).toMatchObject({ placesCreated: 249, duplicatesSkipped: 1 });
+    const rows = await db.execute(sql`
+      SELECT p.name, e.metadata->>'featureIndex' AS feature_index, p.location_confidence
+      FROM evidence e JOIN evidence_links l ON l.evidence_id = e.id
+      JOIN places p ON p.id = l.place_id
+      WHERE e.reference = 'batch.geojson'
+    `);
+    expect(rows).toHaveLength(249);
+    for (const row of rows) {
+      expect(row.name).toBe('Synthetic batch ' + row.feature_index);
+      expect(row.location_confidence).toBe('unknown');
+    }
+    expect(await db.select().from(visits)).toHaveLength(0);
     const [unnamed] = await db
       .insert(places)
       .values({ name: null, location: [66, 36] })
