@@ -148,7 +148,8 @@ export function GeoJsonTools({
     [features, selectedPoints, line],
   );
 
-  if (demoMode) return <p className="muted">GeoJSON import and export are unavailable in this demo.</p>;
+  if (demoMode)
+    return <p className="muted">GeoJSON import and export are unavailable in this demo.</p>;
 
   return (
     <div className="geojson-actions">

@@ -123,7 +123,8 @@ export function RouteReview({
     void run(() => atlasApi.calculateRoute(leg.id, profile, waypoints));
   }
 
-  if (demoMode) return <p className="muted">Network route calculation is unavailable in this demo.</p>;
+  if (demoMode)
+    return <p className="muted">Network route calculation is unavailable in this demo.</p>;
 
   return (
     <section className="route-review" aria-label="Route proposals">

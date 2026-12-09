@@ -2,7 +2,8 @@ import type { Feature, LegRow, Place, Trip, TripDay, VisitRow } from './api';
 
 const limit = 500;
 const json = (value: unknown, status = 200) => Response.json(value, { status });
-const unavailable = () => json({ error: 'This operation is unavailable in the temporary demo.' }, 403);
+const unavailable = () =>
+  json({ error: 'This operation is unavailable in the temporary demo.' }, 403);
 const invalid = () => json({ error: 'Invalid demo request' }, 400);
 const missing = () => json({ error: 'Demo record not found' }, 404);
 const conflict = () => json({ error: 'Demo record changed; reload it' }, 412);
@@ -178,7 +179,8 @@ export function createDemoTransport(): typeof fetch {
       if (!url.searchParams.get('transportMode')) {
         for (const day of days) {
           const trip = trips.find((item) => item.id === day.tripId);
-          if (!trip || trip.isArchived || day.isArchived || (tripId && trip.id !== tripId)) continue;
+          if (!trip || trip.isArchived || day.isArchived || (tripId && trip.id !== tripId))
+            continue;
           if (from && (!day.localDate || day.localDate < from)) continue;
           if (to && (!day.localDate || day.localDate > to)) continue;
           for (const visit of visits.get(day.id)!) {

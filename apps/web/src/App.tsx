@@ -2290,7 +2290,9 @@ export function App() {
                     onSelect={selectEditorMapFeature}
                     fitData={focusFeatures}
                     focusKey={mapFocusKey}
-                    routeTiles={!demoMode && fallbackMap ? routeTileTemplate({}, true, tripId) : undefined}
+                    routeTiles={
+                      !demoMode && fallbackMap ? routeTileTemplate({}, true, tripId) : undefined
+                    }
                     zoomOverviewClusters={fallbackMap}
                   />
                   {selectedLeg && (

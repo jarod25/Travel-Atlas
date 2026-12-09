@@ -43,7 +43,8 @@ export function ArchiveTools() {
     });
   }
 
-  if (demoMode) return <p className="muted">Native backups are unavailable in this temporary demo.</p>;
+  if (demoMode)
+    return <p className="muted">Native backups are unavailable in this temporary demo.</p>;
 
   return (
     <div className="geojson-actions">
