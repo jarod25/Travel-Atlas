@@ -4,17 +4,21 @@ import { setTimeout } from 'node:timers/promises';
 
 const mode = process.argv[2];
 assert.ok(['health', 'full'].includes(mode));
-assert.equal(typeof global.gc, 'function', 'Run with node --expose-gc');
+const forceGc = process.argv.includes('--gc');
+if (forceGc) assert.equal(typeof global.gc, 'function', 'Run with node --expose-gc');
+const profile = process.env.ATLAS_PROFILE_LABEL ?? 'default';
 const started = performance.now();
 const mib = (value) => value / 1048576;
 
 function measure(phase) {
   const before = process.memoryUsage();
-  global.gc();
+  if (forceGc) global.gc();
   const after = process.memoryUsage();
   console.log(
     JSON.stringify({
       mode,
+      profile,
+      forceGc,
       phase,
       elapsedMs: performance.now() - started,
       rssBeforeGcMiB: mib(before.rss),
