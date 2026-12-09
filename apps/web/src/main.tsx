@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
+import { OwnerAccess } from './OwnerAccess';
 import { MantineProvider } from '@mantine/core';
 import { ModalsProvider } from '@mantine/modals';
 import { Notifications } from '@mantine/notifications';
@@ -19,7 +19,7 @@ createRoot(container).render(
     <MantineProvider defaultColorScheme="light">
       <ModalsProvider>
         <Notifications position="top-right" autoClose={8000} />
-        <App />
+        <OwnerAccess />
       </ModalsProvider>
     </MantineProvider>
   </React.StrictMode>,
