@@ -325,6 +325,7 @@ try {
           count * 10,
         );
       }
+      // Record the same allowed and refused overview tiers for candidate reuse comparisons.
       const results = [];
       for (const path of paths) {
         const oversized =

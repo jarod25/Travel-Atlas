@@ -750,54 +750,51 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
               ${overview?.confidence ? sql`AND rv.confidence = ${overview.confidence}` : sql``}
               ${extent ? sql`AND ST_Intersects(rv.geometry, ${extent})` : sql``}
           `;
-          if (!overview) {
-            const [budget] = await tx.execute(sql`
-              ${activeTrips}
-              SELECT count(*) AS routes, COALESCE(sum(coordinates), 0) AS coordinates
-              FROM (
-                SELECT ST_NPoints(rv.geometry) AS coordinates
-                ${routeScope}
-                LIMIT ${exactMapLimits.routes + 1}
-              ) bounded_routes
-            `);
-            assertExactMapBudget(0, Number(budget.routes), Number(budget.coordinates), 0);
-          }
-          if (overview) {
-            // For regional simplification, the original vertex count is a conservative
-            // upper bound. At world scale use the already cached display geometry.
-            const countedGeometry = world ? displayGeometry : sql`rv.geometry`;
-            const [budget] = await tx.execute(sql`
-              ${activeTrips}
-              SELECT count(*) AS routes, COALESCE(sum(coordinates), 0) AS coordinates
-              FROM (
-                SELECT ST_NPoints(${countedGeometry}) AS coordinates
-                ${routeScope}
-                LIMIT ${overviewRouteLimits.routes + 1}
-              ) bounded_routes
-            `);
-            if (
-              Number(budget.routes) > overviewRouteLimits.routes ||
-              Number(budget.coordinates) > overviewRouteLimits.coordinates
-            ) {
-              // Never silently return a subset of the original lines.
-              return {
-                type: 'FeatureCollection',
-                features: pointFeatures,
-                routeDisplay: 'tiles-only',
-              };
-            }
-          }
-          const routes = await tx.execute(sql`
+          const limits = overview ? overviewRouteLimits : exactMapLimits;
+          // Regional simplification can only remove vertices. Count originals
+          // conservatively, without doing the simplification twice.
+          const countedGeometry = world ? displayGeometry : sql`rv.geometry`;
+          const routeRows = await tx.execute(sql`
             ${activeTrips}
-            SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
-          l.transport_mode, l.movement_confidence,
-              td.id AS day_id, td.local_date::text AS local_date,
-          ST_AsGeoJSON(
-                ${displayGeometry},
-                15
-              ) AS geojson, rv.confidence
-            ${routeScope}
+            , candidates AS MATERIALIZED (
+              SELECT l.trip_id, l.id AS leg_id, rv.id AS route_version_id,
+                l.transport_mode, l.movement_confidence,
+                td.id AS day_id, td.local_date::text AS local_date, rv.confidence,
+                ST_NPoints(${countedGeometry}) AS coordinates
+              ${routeScope}
+              LIMIT ${limits.routes + 1}
+            ), budget AS (
+              SELECT count(*) AS route_count,
+                COALESCE(sum(coordinates), 0) AS coordinate_count
+              FROM candidates
+            ), allowed AS MATERIALIZED (
+              SELECT c.* FROM candidates c CROSS JOIN budget b
+              WHERE b.route_count <= ${limits.routes}
+                AND b.coordinate_count <= ${limits.coordinates}
+            )
+            SELECT b.route_count, b.coordinate_count, c.trip_id, c.leg_id,
+              c.route_version_id, c.transport_mode, c.movement_confidence,
+              c.day_id, c.local_date, c.confidence,
+              CASE WHEN c.route_version_id IS NOT NULL
+                THEN ST_AsGeoJSON(${displayGeometry}, 15) ELSE NULL END AS geojson
+            FROM budget b
+            LEFT JOIN allowed c ON true
+            LEFT JOIN route_versions rv ON rv.id = c.route_version_id
+            ${world ? sql`LEFT JOIN route_display_overview display ON display.route_version_id = rv.id` : sql``}
           `);
+          const routeCount = Number(routeRows[0].route_count);
+          const coordinateCount = Number(routeRows[0].coordinate_count);
+          if (!overview) {
+            assertExactMapBudget(0, routeCount, coordinateCount, 0);
+          } else if (routeCount > limits.routes || coordinateCount > limits.coordinates) {
+            return {
+              type: 'FeatureCollection',
+              features: pointFeatures,
+              routeDisplay: 'tiles-only',
+            };
+          }
+          // The budget row is retained even when the collection is empty.
+          const routes = routeRows.filter((route) => route.route_version_id !== null);
           return {
             type: 'FeatureCollection',
             features: [
