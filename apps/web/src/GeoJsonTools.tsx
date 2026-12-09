@@ -126,23 +126,26 @@ export function GeoJsonTools({
     });
   }
 
-  const preview: FeatureCollection = {
-    type: 'FeatureCollection',
-    features: features.flatMap((feature) =>
-      feature.geometry && (selectedPoints.has(feature.index) || feature.index === line)
-        ? [
-            {
-              type: 'Feature' as const,
-              geometry: feature.geometry,
-              properties: {
-                kind: feature.kind === 'point' ? 'visit' : 'proposal',
-                name: feature.name,
+  const preview = useMemo<FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: features.flatMap((feature) =>
+        feature.geometry && (selectedPoints.has(feature.index) || feature.index === line)
+          ? [
+              {
+                type: 'Feature' as const,
+                geometry: feature.geometry,
+                properties: {
+                  kind: feature.kind === 'point' ? 'visit' : 'proposal',
+                  name: feature.name,
+                },
               },
-            },
-          ]
-        : [],
-    ),
-  };
+            ]
+          : [],
+      ),
+    }),
+    [features, selectedPoints, line],
+  );
 
   return (
     <div className="geojson-actions">

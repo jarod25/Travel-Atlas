@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FeatureCollection } from './api';
 import { geographicBounds } from './map-bounds';
+import type { MapBounds } from './map-bounds';
 
 const moduleUrl = 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
 const styleUrl = 'https://tiles.openfreemap.org/styles/liberty';
@@ -96,15 +97,16 @@ export function MapCanvas({
   const latest = useRef<FeatureCollection>(data);
   const latestColor = useRef<ColorMode>(colorBy);
   const latestSelect = useRef(onSelect);
-  const focusTarget = useRef(fitData ?? data);
+  const target = fitData ?? data;
+  const bounds = useMemo(() => geographicBounds(target), [target]);
+  const focusTarget = useRef(bounds);
   const lastFitted = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  function fitToContent(target: FeatureCollection) {
+  function fitToContent(bounds: MapBounds | null) {
     if (!map.current || !loaded || !ref.current?.clientWidth || !ref.current.clientHeight)
       return false;
-    const bounds = geographicBounds(target);
     if (!bounds) return false;
     if (bounds[0][0] === bounds[1][0] && bounds[0][1] === bounds[1][1]) {
       map.current.easeTo({ center: bounds[0], zoom: 11, duration: 450 });
@@ -115,11 +117,11 @@ export function MapCanvas({
   }
 
   useEffect(() => {
-    focusTarget.current = fitData ?? data;
+    focusTarget.current = bounds;
     if (loaded && lastFitted.current !== focusKey && fitToContent(focusTarget.current)) {
       lastFitted.current = focusKey;
     }
-  }, [data, fitData, focusKey, loaded]);
+  }, [bounds, focusKey, loaded]);
 
   useEffect(() => {
     const container = ref.current;
@@ -139,13 +141,19 @@ export function MapCanvas({
 
   useEffect(() => {
     latest.current = data;
-    latestColor.current = colorBy;
-    latestSelect.current = onSelect;
     map.current?.getSource('atlas')?.setData(data);
+  }, [data]);
+
+  useEffect(() => {
+    latestSelect.current = onSelect;
+  }, [onSelect]);
+
+  useEffect(() => {
+    latestColor.current = colorBy;
     if (map.current && loaded) {
       map.current.setPaintProperty('atlas-routes', 'line-color', colorExpression(data, colorBy));
     }
-  }, [data, colorBy, onSelect, loaded]);
+  }, [data, colorBy, loaded]);
 
   useEffect(() => {
     if (!ref.current) return;
@@ -243,13 +251,13 @@ export function MapCanvas({
   return (
     <section className="map-shell" aria-label={label}>
       <div ref={ref} className="map-surface" role="img" aria-label={label} />
-      {geographicBounds(fitData ?? data) && (
+      {bounds && (
         <button
           type="button"
           className="map-fit-button"
           disabled={!loaded}
           onClick={() => {
-            if (fitToContent(fitData ?? data)) lastFitted.current = focusKey;
+            if (fitToContent(bounds)) lastFitted.current = focusKey;
           }}
         >
           Fit to content

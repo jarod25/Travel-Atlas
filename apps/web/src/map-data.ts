@@ -1,4 +1,4 @@
-import type { FeatureCollection } from './api';
+import type { FeatureCollection, Trip } from './api';
 
 export const emptyFeatures: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
@@ -21,14 +21,20 @@ export function visibleFeatures(
 ): FeatureCollection {
   const options: ExploreFilters =
     typeof filters === 'object' && filters !== null ? filters : { tripId: filters };
+  const tripIds = options.tripIds ? new Set(options.tripIds) : null;
   return {
     type: 'FeatureCollection',
     features: data.features.filter((feature) => {
       const { geometry, properties } = feature;
-      if (!['Point', 'LineString', 'MultiLineString'].includes(geometry.type)) return false;
       if (
-        options.tripIds
-          ? !options.tripIds.includes(properties.tripId ?? '')
+        geometry.type !== 'Point' &&
+        geometry.type !== 'LineString' &&
+        geometry.type !== 'MultiLineString'
+      )
+        return false;
+      if (
+        tripIds
+          ? !tripIds.has(properties.tripId ?? '')
           : options.tripId && properties.tripId !== options.tripId
       )
         return false;
@@ -51,4 +57,28 @@ export function visibleFeatures(
       return true;
     }),
   };
+}
+
+/** Traverse each hierarchy edge at most once, even for out-of-order or cyclic input. */
+export function descendantTripIds(
+  rootId: string,
+  trips: readonly Pick<Trip, 'id' | 'parentTripId'>[],
+): string[] {
+  const children = new Map<string, string[]>();
+  for (const trip of trips) {
+    if (!trip.parentTripId) continue;
+    const siblings = children.get(trip.parentTripId);
+    if (siblings) siblings.push(trip.id);
+    else children.set(trip.parentTripId, [trip.id]);
+  }
+  const seen = new Set([rootId]);
+  const pending = [rootId];
+  for (let index = 0; index < pending.length; index++) {
+    for (const child of children.get(pending[index]) ?? []) {
+      if (seen.has(child)) continue;
+      seen.add(child);
+      pending.push(child);
+    }
+  }
+  return pending;
 }
