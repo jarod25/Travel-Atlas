@@ -92,3 +92,15 @@ No proxy identity headers are trusted. A single API process per environment is
 required for this session design. No public data or demo is enabled by this
 change. Deployment requires independent review, real HTTPS tests, proxy limits,
 separate secrets/databases and the other release gates above.
+
+## Deployment topology clarification
+
+There are three environments, not four: production (main), private staging
+(develop) and the browser-only demonstration. Production's anonymous public
+map and authenticated owner editor share the same origin and web application.
+The public projection is a data boundary, not a separate hostname or service.
+The production reverse proxy serves the approved publication file statically
+and routes the protected API on that same origin. Staging has its own API and
+database. The demo uses the .dev domain; exact hostnames are not fixed here.
+Only production advertises the anonymous public view. No real publication or
+deployment is performed by this change.

@@ -38,16 +38,21 @@ label before copying an approved artifact to a public location. Never use the
 native archive as a publication artifact. Removing a published file cannot
 revoke downloads or copies held by visitors.
 
-This increment does not implement the public view, authenticated publish or
-withdraw UI, proxy configuration, or the demo. Those remain release gates.
+Authenticated publication and withdrawal UI, proxy configuration and actual
+production deployment remain release gates.
 
-## Read-only static viewer
+## Public view within the production site
 
-Build the separate viewer with `pnpm --filter @travel-atlas/web exec vite build --config vite.public.config.ts`.
-Serve only the contents of `apps/web/dist-public` on a separate public origin.
-The viewer fetches only the fixed `/published.geojson` data file, without cookies
-or redirects. The public host must not proxy any API routes. Configure the
-published file with no-store caching and no SPA fallback for this path.
+There are exactly three deployed environments: production, staging and demo.
+Production uses one origin and one normal web build: anonymous visitors see
+the public map; signing in on that same origin opens the private editor.
+Set ATLAS_ENVIRONMENT=production to enable the public view. Staging remains
+private with its own API, database and credentials. Demo remains a separate
+browser-only build on the owner's .dev domain. Hostnames remain configurable.
+The production proxy serves `/published.geojson` as a static file, without
+cookies or redirects, and proxies `/api` to the authenticated production API.
+The published file must have no-store caching and no SPA fallback.
+Staging and demo must not serve the production publication file.
 
 After reviewing the private draft, copy it into a temporary file on the same
 filesystem as the public document root and atomically rename it to

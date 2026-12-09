@@ -42,7 +42,11 @@ describe('owner access boundary', () => {
     };
     for (const environment of ['production', 'staging']) {
       const app = buildApp(
-        undefined,
+        new Proxy({} as AtlasStore, {
+          get() {
+            throw new Error('Anonymous request reached the private store');
+          },
+        }),
         undefined,
         accessConfig({ ...env, ATLAS_ENVIRONMENT: environment }, '127.0.0.1'),
       );
