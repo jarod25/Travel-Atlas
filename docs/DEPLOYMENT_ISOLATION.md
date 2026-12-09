@@ -24,10 +24,13 @@ separate. Do not derive the expected values from DATABASE_URL. The reverse
 proxy must route each private origin to its own instance and must not expose
 the database or the API listener directly.
 
-The public map and browser demo are static artifacts with no database or API
-proxy. Use separate document roots and origins; never serve private drafts,
-archives, selection files, environment files or the staging editor on the
-public host.
+The production public map is part of the same site as the authenticated owner
+editor. Serve only its approved published GeoJSON statically on that origin;
+proxy private API routes to the authenticated production API. The browser demo
+has its own .dev origin and no API proxy or database. Staging has a separate
+private origin, API and database. Never serve private drafts, archives, selection
+files or environment files from any static document root. No production
+publication file belongs in staging or demo.
 
 Deployment acceptance on the actual VPS must verify cross-database access
 denied at the PostgreSQL level, independent credentials and sessions, host
