@@ -171,7 +171,9 @@ button:not(.visit-title):not(.trip-card):not(.app-header nav button) {
   font-size: 0.8rem;
   font-weight: 600;
 }
-.map-surface {
+/* The renderer adds its own class with position: relative. Keep the map
+   * container sized to its parent even when the lazy renderer CSS loads later. */
+.map-shell > .map-surface {
   position: absolute;
   inset: 0;
 }

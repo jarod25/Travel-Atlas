@@ -26,7 +26,9 @@ async function readDraft(source) {
     }
     if (offset !== info.size) throw new Error('Public draft changed while reading');
     const content = bytes.subarray(0, offset);
-    const map = parsePublicMap(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(content)));
+    const map = parsePublicMap(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(content)),
+    );
     return { content, map, sha256: digest(content) };
   } finally {
     await file.close();

@@ -32,12 +32,16 @@ it('requires exact reviewed bytes, rejects private exports, publishes and withdr
     const approved = await inspectDraft(source);
     expect(approved).toMatchObject({ visits: 1, routes: 0, trips: ['Public synthetic data'] });
     await expect(publishDraft(source, publicDir, '')).rejects.toThrow('approved SHA-256');
-    await expect(publishDraft(source, publicDir, '0'.repeat(64))).rejects.toThrow('approved digest');
+    await expect(publishDraft(source, publicDir, '0'.repeat(64))).rejects.toThrow(
+      'approved digest',
+    );
     expect(await readdir(publicDir)).toEqual([]);
     await expect(publishDraft(source, publicDir, approved.sha256)).resolves.toBe(approved.sha256);
     expect(await readFile(target, 'utf8')).toBe(original);
     await writeFile(source, original + '\n');
-    await expect(publishDraft(source, publicDir, approved.sha256)).rejects.toThrow('approved digest');
+    await expect(publishDraft(source, publicDir, approved.sha256)).rejects.toThrow(
+      'approved digest',
+    );
     const privateData = structuredClone(fixture);
     Object.assign(privateData.features[0].properties, { placeId: 'private' });
     await writeFile(source, JSON.stringify(privateData));

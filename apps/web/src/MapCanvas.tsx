@@ -8,7 +8,6 @@ import type { ColorMode } from './map-colors';
 
 export type { ColorMode } from './map-colors';
 
-const moduleUrl = 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
 const styleUrl = 'https://tiles.openfreemap.org/styles/liberty';
 
 interface MapSource {
@@ -243,9 +242,8 @@ export function MapCanvas({
     let created: MapInstance | undefined;
     async function initialize() {
       try {
-        // Vite deliberately leaves this documented CDN ESM import unchanged.
-        // MapLibre/tile requests happen client-side and can fail independently of the API.
-        const lib = (await import(/* @vite-ignore */ moduleUrl)) as MapLibrary;
+        // Bundle the pinned renderer locally; basemap requests still use a remote data source.
+        const lib = (await import('./maplibre-loader')) as unknown as MapLibrary;
         if (cancelled || !ref.current) return;
         if (!registeredLibraries.has(lib)) {
           lib.addProtocol(routeTileProtocol, loadRouteTile);

@@ -86,4 +86,4 @@ The viewer rejects unexpected fields, non-public identifiers and malformed
 geometries, and does not request private records. Client-side validation is
 not a security boundary: if a private file is accidentally served, the bytes
 are already public. Review and deployment isolation remain mandatory.
-The map still requests external MapLibre and basemap resources.
+MapLibre is bundled locally; external basemap data requests remain.
