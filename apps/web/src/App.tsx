@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Group, Modal, TextInput } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { atlasApi } from './api';
+import { atlasApi, exploreExportUrl } from './api';
 import type {
   FeatureCollection,
   ArchivedVisitRow,
@@ -798,18 +798,6 @@ export function App() {
     };
   }, [displayed, view, dayId, selectedVisitId, selectedLegId, activePreview]);
 
-  async function loadOriginalMapExport() {
-    const original = await atlasApi.explore(tripId);
-    return visibleFeatures(original, {
-      tripId,
-      tripIds: tripId ? descendantTripIds(tripId, trips) : undefined,
-      fromDate: filterFrom,
-      toDate: filterTo,
-      transportMode: filterMode,
-      confidence: filterConfidence,
-    });
-  }
-
   function selectExploreFeature(properties: Feature['properties']) {
     if (worldOverview && properties.kind === 'cluster' && properties.clusterCell) {
       setOverviewCell(properties.clusterCell);
@@ -1461,8 +1449,13 @@ export function App() {
           </div>
           {mapLoading && <p role="status">Loading map data…</p>}
           <GeoJsonTools
-            exportFeatures={worldOverview ? undefined : displayed}
-            loadExportFeatures={worldOverview ? loadOriginalMapExport : undefined}
+            exportUrl={exploreExportUrl(tripId, {
+              fromDate: filterFrom || undefined,
+              toDate: filterTo || undefined,
+              transportMode: filterMode || undefined,
+              confidence: filterConfidence === 'all' ? undefined : filterConfidence,
+            })}
+            exportDisabled={mapLoading || (!worldOverview && displayed.features.length === 0)}
             onImported={loadExplore}
           />
           {worldOverview && (

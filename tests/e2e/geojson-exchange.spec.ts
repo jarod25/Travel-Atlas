@@ -92,6 +92,7 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
   const pending = page.waitForEvent('download');
   await exportButton.click();
   const download = await pending;
+  expect(download.url()).toContain('/api/v1/explore/export.geojson?tripId=' + trip.id);
   const path = await download.path();
   if (!path) throw new Error('Expected downloaded GeoJSON');
   const exported = JSON.parse(await readFile(path, 'utf8'));
@@ -102,6 +103,19 @@ test('GeoJSON wizard reviews duplicates, imports a line explicitly and exports s
       (item: { properties: { kind: string } }) => item.properties.kind === 'route',
     ).geometry,
   ).toEqual(line.geometry);
+
+  // The export uses server filters and exact geometry, not the displayed collection.
+  await page.locator('#explore-transport').selectOption('train');
+  await expect(exportButton).toBeEnabled();
+  const filteredPending = page.waitForEvent('download');
+  await exportButton.click();
+  const filteredDownload = await filteredPending;
+  expect(filteredDownload.url()).toContain('transportMode=train');
+  const filteredPath = await filteredDownload.path();
+  if (!filteredPath) throw new Error('Expected filtered GeoJSON download');
+  const filtered = JSON.parse(await readFile(filteredPath, 'utf8'));
+  expect(filtered.features).toHaveLength(1);
+  expect(filtered.features[0].geometry).toEqual(line.geometry);
 });
 
 test('A saved import is not reported as failed when refreshing Explore fails', async ({

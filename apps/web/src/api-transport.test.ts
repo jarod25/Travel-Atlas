@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAtlasApi } from './api.js';
+import { createAtlasApi, exploreExportUrl } from './api.js';
 
 describe('Atlas API transports', () => {
   it('keeps independent clients isolated and preserves mutation headers', async () => {
@@ -95,5 +95,21 @@ describe('Map admission retry', () => {
     const client = createAtlasApi(transport);
     await expect(client.explore()).rejects.toThrow('Outage');
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Exact GeoJSON attachment URL', () => {
+  it('passes original filters but never a display cell', () => {
+    expect(exploreExportUrl()).toBe('/api/v1/explore/export.geojson');
+    expect(
+      exploreExportUrl('trip-id', {
+        cell: '0:36:18',
+        fromDate: '2026-01-01',
+        transportMode: 'train',
+        confidence: 'confirmed',
+      }),
+    ).toBe(
+      '/api/v1/explore/export.geojson?tripId=trip-id&fromDate=2026-01-01&transportMode=train&confidence=confirmed',
+    );
   });
 });
