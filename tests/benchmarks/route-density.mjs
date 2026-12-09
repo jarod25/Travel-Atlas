@@ -99,7 +99,8 @@ async function measure(path, trips, mode) {
     const routes = result.features.filter((feature) => feature.properties.kind === 'route');
     const visits = result.features.reduce((count, feature) => {
       if (feature.properties.kind === 'visit') return count + 1;
-      if (feature.properties.kind === 'cluster') return count + Number(feature.properties.pointCount);
+      if (feature.properties.kind === 'cluster')
+        return count + Number(feature.properties.pointCount);
       return count;
     }, 0);
     assert.equal(routes.length, trips * 9);
