@@ -617,6 +617,9 @@ describe('Native archive API', () => {
       expect(response.headers['content-disposition']).toContain('attachment');
       expect(response.json()).toEqual(archive);
       expect(response.body).toBe(JSON.stringify(archive));
+      // inject may observe the completed response before the stream handler's
+      // finally block releases its admission slot. Preserve the real guard.
+      await new Promise<void>((resolve) => setImmediate(resolve));
       const invalid = await app.inject({
         method: 'POST',
         url: '/api/v1/archives/verify',
