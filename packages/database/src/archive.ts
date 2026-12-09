@@ -239,8 +239,10 @@ export async function snapshotArchiveTable(
   if (Number(budget.bytes) > maxBytes) {
     throw new ArchiveError('Archive exceeds the 64 MiB limit');
   }
+  // The preflight already proved the exact array-text byte budget. Aggregate
+  // canonical row text directly, without rebuilding a second JSONB tree.
   const [result] = await db.execute(sql`
-    SELECT COALESCE(jsonb_agg(${row} ORDER BY ${order}), '[]'::jsonb)::text AS data
+    SELECT '[' || COALESCE(string_agg((${row})::text, ', ' ORDER BY ${order}), '') || ']' AS data
     FROM ${qualified(table)} t
   `);
   if (typeof result.data !== 'string') throw new ArchiveError('Could not read ' + table);
