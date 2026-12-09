@@ -101,6 +101,11 @@ map and authenticated owner editor share the same origin and web application.
 The public projection is a data boundary, not a separate hostname or service.
 The production reverse proxy serves the approved publication file statically
 and routes the protected API on that same origin. Staging has its own API and
-database. The demo uses the .dev domain; exact hostnames are not fixed here.
+database. The owner clarified the domain spelling: jarod-kohler.com and
+jarod-kohler.dev. Intended hostnames are travel.jarod-kohler.com for production
+and travel.jarod-kohler.dev for the demo. travel.staging.jarod-kohler.dev is a
+provisional staging hostname, not a finalized DNS decision. Keep hostnames
+configurable. The portfolio CMS is separate from Travel Atlas; the owner
+signs in directly on the Travel Atlas production site to edit records.
 Only production advertises the anonymous public view. No real publication or
 deployment is performed by this change.
