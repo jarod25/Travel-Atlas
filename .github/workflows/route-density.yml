@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'tests/benchmarks/route-density.mjs'
+      - 'packages/database/drizzle/0023_route_display_overview.sql'
       - '.github/workflows/route-density.yml'
 
 permissions:
