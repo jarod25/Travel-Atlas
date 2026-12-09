@@ -54,3 +54,13 @@ Use test data clearly labeled _Synthetic_ and keep it separate from real travel 
 Lot 4 provider-driven routing, Lot 5 import/export and portable backups, future Android GPS tracking, photo import, public deployment and sharing are separate milestones. Geographic time-zone proposals use recorded Place coordinates only; missing coordinates produce no suggestion. For ambiguous timezone borders there may be multiple candidate zones; the user must choose.
 
 Do not merge to `main`, run destructive `docker compose down -v`, or publish a real personal database/backup to GitHub.
+
+## Pre-acceptance regression consolidation
+
+Explore stores the color mode as a browser preference, separate from URL data
+filters; Clear filters does not reset that preference. Changing actual filters
+refocuses the map, while same-scope refreshes do not force the camera back.
+Map resizing observes its container, including narrow-screen panel changes.
+Selecting a Visit or Leg opens its Details panel on narrow screens. A pending
+timeline load must not display rows belonging to another day. These behaviors
+are regression targets, not a substitute for real-device acceptance.

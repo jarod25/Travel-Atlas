@@ -77,3 +77,41 @@ test('Switching trips clears stale map selection', async ({ page, request }) => 
   await expect(page.locator('.visit-row.selected')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Fit to content' })).toBeVisible();
 });
+
+test('Mobile selection opens details and never shows another day while loading', async ({
+  page,
+  request,
+}) => {
+  const root = await (await request.post('/api/v1/trips', {
+    data: { title: 'Synthetic mobile selection ' + Date.now() },
+  })).json();
+  const first = await seedMappedSubtrip(request, 'Synthetic mobile first', root.id, 'First point', [7, 47]);
+  const secondDay = await (await request.post('/api/v1/trips/' + first.tripId + '/days', {
+    data: { localDate: '2026-09-13' },
+  })).json();
+  const secondVisit = await request.post(
+    '/api/v1/trips/' + first.tripId + '/days/' + secondDay.id + '/visits',
+    { data: {} },
+  );
+  expect(secondVisit.ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/trips/' + first.tripId + '?day=' + first.dayId);
+  await expect(page.locator('.visit-row .visit-title')).toContainText('First point');
+  await page.locator('.visit-row .visit-title').click();
+  await expect(page.locator('.details-panel').getByRole('heading', { name: 'First point' })).toBeVisible();
+  await expect(page.locator('.editor-map')).toBeVisible();
+  await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/days/' + secondDay.id + '/timeline', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.getByRole('button', { name: '2026-09-13', exact: true }).click();
+    await expect(page.locator('.visit-row .visit-title')).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator('.visit-row .visit-title')).toContainText('Unknown place');
+});

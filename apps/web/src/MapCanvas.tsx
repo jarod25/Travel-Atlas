@@ -102,7 +102,8 @@ export function MapCanvas({
   const [loaded, setLoaded] = useState(false);
 
   function fitToContent(target: FeatureCollection) {
-    if (!map.current || !loaded) return false;
+    if (!map.current || !loaded || !ref.current?.clientWidth || !ref.current.clientHeight)
+      return false;
     const bounds = geographicBounds(target);
     if (!bounds) return false;
     if (bounds[0][0] === bounds[1][0] && bounds[0][1] === bounds[1][1]) {
@@ -119,6 +120,22 @@ export function MapCanvas({
       lastFitted.current = focusKey;
     }
   }, [data, fitData, focusKey, loaded]);
+
+  useEffect(() => {
+    const container = ref.current;
+    if (!container || !loaded) return;
+    const resize = () => {
+      if (!container.clientWidth || !container.clientHeight) return;
+      map.current?.resize();
+      if (lastFitted.current !== focusKey && fitToContent(focusTarget.current)) {
+        lastFitted.current = focusKey;
+      }
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    resize();
+    return () => observer.disconnect();
+  }, [loaded, focusKey]);
 
   useEffect(() => {
     latest.current = data;
@@ -230,6 +247,7 @@ export function MapCanvas({
         <button
           type="button"
           className="map-fit-button"
+          disabled={!loaded}
           onClick={() => {
             if (fitToContent(fitData ?? data)) lastFitted.current = focusKey;
           }}
