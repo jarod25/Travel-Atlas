@@ -30,9 +30,9 @@ describe('Portable archive validation', () => {
     expect(validateArchive(valid)).toEqual(valid);
     const invalid = { ...valid, tables: { ...valid.tables, app_settings: '[]' } };
     expect(() => validateArchive(invalid)).toThrow('manifest');
-    expect(() => validateArchive({ ...valid, manifest: { ...valid.manifest, version: 2 } })).toThrow(
-      'manifest',
-    );
+    expect(() =>
+      validateArchive({ ...valid, manifest: { ...valid.manifest, version: 2 } }),
+    ).toThrow('manifest');
   });
 
   it('rejects tampered table data and invalid row counts', () => {

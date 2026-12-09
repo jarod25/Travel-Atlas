@@ -131,7 +131,9 @@ describe('Portable archive in isolated PostgreSQL databases', () => {
       UPDATE evidence SET metadata = '{"precise": 9007199254740993}'::jsonb
       WHERE id = ${sourceEvidence.id}
     `);
-    await source.execute(sql`INSERT INTO app_settings (key, value) VALUES ('private', '"excluded"')`);
+    await source.execute(
+      sql`INSERT INTO app_settings (key, value) VALUES ('private', '"excluded"')`,
+    );
 
     const archive = await exportArchive(source);
     expect(Object.keys(archive.tables)).not.toContain('app_settings');

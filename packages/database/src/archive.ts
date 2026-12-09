@@ -166,11 +166,10 @@ async function snapshot(db: PostgresJsDatabase, table: ArchiveTable) {
   const column = geometryColumns[table];
   const row = column
     ? sql`to_jsonb(t) || jsonb_build_object(
-        ${column}, encode(ST_AsEWKB(t.${sql.identifier(column)}, 'NDR'), 'hex')
+        ${column}::text, encode(ST_AsEWKB(t.${sql.identifier(column)}, 'NDR'), 'hex')
       )`
     : sql`to_jsonb(t)`;
-  const order =
-    table === 'day_restore_legs' ? sql`t.day_id, t.leg_id` : sql`t.id`;
+  const order = table === 'day_restore_legs' ? sql`t.day_id, t.leg_id` : sql`t.id`;
   const [result] = await db.execute(sql`
     SELECT count(*)::int AS rows,
       COALESCE(jsonb_agg(${row} ORDER BY ${order}), '[]'::jsonb)::text AS data
@@ -224,7 +223,9 @@ export async function restoreArchive(db: PostgresJsDatabase, input: unknown): Pr
       LOCK TABLE ${sql.join(targets.map(qualified), sql`, `)} IN ACCESS EXCLUSIVE MODE
     `);
     for (const table of targets) {
-      const [existing] = await tx.execute(sql`SELECT EXISTS(SELECT 1 FROM ${qualified(table)}) AS present`);
+      const [existing] = await tx.execute(
+        sql`SELECT EXISTS(SELECT 1 FROM ${qualified(table)}) AS present`,
+      );
       if (existing.present) throw new ArchiveError('Restore target is not empty: ' + table);
     }
 
