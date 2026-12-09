@@ -34,6 +34,32 @@ describe('deployment access configuration', () => {
 });
 
 describe('owner access boundary', () => {
+  it('advertises the public map only in production, without exposing private reads', async () => {
+    const env = {
+      ATLAS_ACCESS_MODE: 'owner',
+      ATLAS_PUBLIC_ORIGIN: origin,
+      ATLAS_OWNER_TOKEN_SHA256: tokenDigest,
+    };
+    for (const environment of ['production', 'staging']) {
+      const app = buildApp(
+        undefined,
+        undefined,
+        accessConfig({ ...env, ATLAS_ENVIRONMENT: environment }, '127.0.0.1'),
+      );
+      try {
+        const result = await app.inject('/api/v1/auth/session');
+        expect(result.json()).toEqual({
+          mode: 'owner',
+          authenticated: false,
+          publicView: environment === 'production',
+        });
+        expect((await app.inject('/api/v1/trips')).statusCode).toBe(401);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
   it('blocks anonymous reads, exports, tiles, providers and mutations before store access', async () => {
     // Any unexpected access to the store fails the test.
     const store = new Proxy({} as AtlasStore, {

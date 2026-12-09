@@ -3,6 +3,7 @@ import { MapCanvas } from './MapCanvas';
 import { emptyFeatures, visibleFeatures } from './map-data';
 import { loadPublicMap } from './public-data';
 import type { FeatureCollection } from './api';
+import './public.css';
 
 export function PublicAtlas() {
   const [data, setData] = useState<FeatureCollection>(emptyFeatures);

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { App } from './App';
+import { PublicAtlas } from './PublicAtlas';
 
-type Session = { mode: 'local' | 'owner'; authenticated: boolean };
+type Session = { mode: 'local' | 'owner'; authenticated: boolean; publicView?: boolean };
 
 async function sessionRequest(path: string, token?: string): Promise<Session> {
   const response = await fetch('/api/v1/auth/' + path, {
@@ -31,6 +32,7 @@ export function OwnerAccess() {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -64,7 +66,10 @@ export function OwnerAccess() {
     setBusy(true);
     setError('');
     try {
-      setSession(await sessionRequest('logout'));
+      const next = await sessionRequest('logout');
+      setShowLogin(false);
+      if (next.publicView) window.history.replaceState(null, '', '/');
+      setSession(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Logout failed.');
     } finally {
@@ -87,9 +92,34 @@ export function OwnerAccess() {
       </>
     );
   }
+  if (session.publicView && !showLogin) {
+    return (
+      <>
+        <div className="public-atlas">
+          <button type="button" onClick={() => setShowLogin(true)}>
+            Owner sign in
+          </button>
+        </div>
+        <PublicAtlas />
+      </>
+    );
+  }
   return (
     <main>
       <h1>Travel Atlas — owner access</h1>
+      {session.publicView && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setShowLogin(false);
+            setToken('');
+            setError('');
+          }}
+        >
+          Back to public map
+        </button>
+      )}
       <form onSubmit={(event) => void login(event)}>
         <label>
           Owner token
