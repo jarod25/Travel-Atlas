@@ -6,6 +6,7 @@ import {
   GeoJsonError,
   inspectArchive,
   inspectGeoJson,
+  validRouteTile,
 } from '@travel-atlas/database';
 import type { AtlasStore, GeoJsonRequest } from '@travel-atlas/database';
 
@@ -1260,6 +1261,56 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
         confidence,
         cell: region,
       });
+    },
+  );
+  // Vector route tiles are display-only; retain the existing exact GeoJSON API.
+  app.get<{
+    Params: { z: number; x: number; y: number };
+    Querystring: {
+      tripId?: string;
+      fromDate?: string;
+      toDate?: string;
+      transportMode?: string;
+      confidence?: string;
+    };
+  }>(
+    '/api/v1/explore/routes/tiles/:z/:x/:y',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['z', 'x', 'y'],
+          properties: {
+            z: { type: 'integer', minimum: 5, maximum: 18 },
+            x: { type: 'integer', minimum: 0 },
+            y: { type: 'integer', minimum: 0 },
+          },
+          additionalProperties: false,
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            tripId: uuid,
+            fromDate: { type: 'string', format: 'date' },
+            toDate: { type: 'string', format: 'date' },
+            transportMode: { type: 'string', maxLength: 32 },
+            confidence: { type: 'string', enum: ['confirmed', 'estimated', 'unknown'] },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { z, x, y } = request.params;
+      if (!validRouteTile(z, x, y)) {
+        return reply.code(400).send({ error: 'Invalid route tile' });
+      }
+      reply.header('Cache-Control', 'private, no-store');
+      const tile = await store.getRouteTile({ ...request.query, z, x, y });
+      if (tile.status === 'too_large') {
+        return reply.code(413).send({ error: 'Route tile too dense; zoom in or select a trip' });
+      }
+      return reply.type('application/vnd.mapbox-vector-tile').send(tile.data);
     },
   );
   return app;

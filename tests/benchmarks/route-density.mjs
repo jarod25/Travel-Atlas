@@ -132,6 +132,55 @@ async function measure(path, trips, mode) {
   }
 }
 
+function tileIndex(lon, lat, z) {
+  const n = 2 ** z;
+  const radians = (lat * Math.PI) / 180;
+  return [
+    Math.floor(((lon + 180) / 360) * n),
+    Math.floor(((1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2) * n),
+  ];
+}
+
+async function measureTile(tripCount, z, tripId, versionId) {
+  const [x, y] = tileIndex(-132.95, -27, z);
+  const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit' });
+  try {
+    const ready = await nextMessage(child);
+    assert.equal(ready.type, 'ready');
+    const path = '/api/v1/explore/routes/tiles/' + z + '/' + x + '/' + y;
+    const start = performance.now();
+    const response = await fetch(ready.address + path + (tripId ? '?tripId=' + tripId : ''), {
+      signal: AbortSignal.timeout(30000),
+    });
+    assert.equal(response.status, 200);
+    const data = Buffer.from(await response.arrayBuffer());
+    assert.ok(data.includes(Buffer.from(versionId)), 'Expected route version is missing from tile');
+    const ms = performance.now() - start;
+    const metric = nextMessage(child);
+    child.send('metrics');
+    const after = await metric;
+    console.log(
+      JSON.stringify({
+        mode: tripId ? 'tile-scoped' : 'tile-region',
+        tripCount,
+        z,
+        bytes: data.length,
+        ms,
+        startupRssMiB: ready.rssMiB,
+        peakRssMiB: after.peakRssMiB,
+        cpuMs: after.cpuMs - ready.cpuMs,
+      }),
+    );
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, 'exit');
+      if (child.connected) child.send('stop');
+      else child.kill('SIGTERM');
+      await stopped;
+    }
+  }
+}
+
 try {
   const [guard] = await sql`
     SELECT current_database() AS name,
@@ -163,9 +212,13 @@ try {
         seedMs: performance.now() - start,
       }),
     );
-    const [first] = await sql`SELECT md5('dense-trip-1')::uuid AS id`;
+    const [first] = await sql`
+      SELECT md5('dense-trip-1')::uuid AS id, md5('dense-route-1-0')::uuid AS version_id
+    `;
     await measure('/api/v1/explore/geojson?overview=true', count, 'overview');
     await measure('/api/v1/explore/geojson?tripId=' + first.id, 1, 'scoped');
+    await measureTile(count, 8, undefined, first.version_id);
+    await measureTile(count, 12, first.id, first.version_id);
   }
 } finally {
   await sql.end();
