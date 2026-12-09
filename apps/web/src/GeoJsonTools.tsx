@@ -14,14 +14,14 @@ import { MapCanvas } from './MapCanvas';
 export function GeoJsonTools({
   leg,
   disabled = false,
-  exportFeatures,
-  loadExportFeatures,
+  exportUrl,
+  exportDisabled = false,
   onImported,
 }: {
   leg?: LegRow;
   disabled?: boolean;
-  exportFeatures?: FeatureCollection;
-  loadExportFeatures?: () => Promise<FeatureCollection>;
+  exportUrl?: string;
+  exportDisabled?: boolean;
   onImported: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -34,8 +34,6 @@ export function GeoJsonTools({
   const [reviewed, setReviewed] = useState<GeoJsonRequest | null>(null);
   const [result, setResult] = useState<GeoJsonResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState('');
   const [error, setError] = useState('');
   const [refreshError, setRefreshError] = useState(false);
   const selectablePoints = useMemo(
@@ -74,26 +72,15 @@ export function GeoJsonTools({
     }
   }
 
-  async function download() {
-    setExporting(true);
-    setExportError('');
-    try {
-      const original = loadExportFeatures ? await loadExportFeatures() : exportFeatures;
-      if (!original) return;
-      const blob = new Blob([JSON.stringify(original)], {
-        type: 'application/geo+json',
-      });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = 'travel-atlas-visible.geojson';
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) {
-      setExportError(cause instanceof Error ? cause.message : 'GeoJSON export failed');
-    } finally {
-      setExporting(false);
-    }
+  function download() {
+    if (!exportUrl || exportDisabled) return;
+    // The server's Content-Disposition starts the native download. A separate
+    // browsing context leaves the atlas intact if the server returns an error.
+    const anchor = document.createElement('a');
+    anchor.href = exportUrl;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.click();
   }
 
   async function selectFile(file: File) {
@@ -171,15 +158,11 @@ export function GeoJsonTools({
       >
         Import GeoJSON
       </button>
-      {(exportFeatures || loadExportFeatures) && (
-        <button
-          onClick={() => void download()}
-          disabled={exporting || (!loadExportFeatures && !exportFeatures?.features.length)}
-        >
-          {exporting ? 'Exporting original GeoJSON…' : 'Export visible GeoJSON'}
+      {exportUrl && (
+        <button type="button" onClick={download} disabled={exportDisabled}>
+          Export visible GeoJSON
         </button>
       )}
-      {exportError && <p role="alert">{exportError}</p>}
       <Modal
         opened={open}
         onClose={() => {
