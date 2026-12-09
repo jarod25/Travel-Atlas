@@ -243,7 +243,8 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         body: JSON.stringify({ localDate }),
       }),
     timeline: (id: string, day: string) => request<Timeline>(`/trips/${id}/days/${day}/timeline`),
-    places: (search: string) => request<Place[]>(`/places?q=${encodeURIComponent(search)}`),
+    places: (search: string, signal?: AbortSignal) =>
+      request<Place[]>(`/places?q=${encodeURIComponent(search)}`, signal ? { signal } : undefined),
     addPlace: (name: string) => post<Place>('/places', { name }),
     addGeocodedPlace: (candidate: GeocodeResult) =>
       post<Place>('/places/geocoded', {
