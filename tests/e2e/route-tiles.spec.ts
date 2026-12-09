@@ -149,21 +149,32 @@ test('Oversized selected trip uses scoped overview and tiles without losing the 
     return route.fulfill({
       json: {
         type: 'FeatureCollection',
-        features: [{
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [1, 1] },
-          properties: { kind: 'cluster', pointCount: '20001', tripId },
-        }],
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [1, 1] },
+            properties: { kind: 'cluster', pointCount: '20001', tripId },
+          },
+        ],
       },
     });
   });
   await page.goto('/');
   await page.getByLabel('Filter map by trip').selectOption(tripId);
-  await expect(page.getByText('Large trip: showing a simplified map.', { exact: false })).toBeVisible();
+  await expect(
+    page.getByText('Large trip: showing a simplified map.', { exact: false }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export visible GeoJSON' })).toBeEnabled();
-  await expect.poll(() => page.evaluate(() => (
-    window as unknown as { atlasTileProbe?: { sources: Record<string, { tiles?: string[] }> } }
-  ).atlasTileProbe?.sources['atlas-route-tiles']?.tiles?.[0])).toBe(
-    'atlasroute://{z}/{x}/{y}?tripId=' + tripId + '&includeVisits=true',
-  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              atlasTileProbe?: { sources: Record<string, { tiles?: string[] }> };
+            }
+          ).atlasTileProbe?.sources['atlas-route-tiles']?.tiles?.[0],
+      ),
+    )
+    .toBe('atlasroute://{z}/{x}/{y}?tripId=' + tripId + '&includeVisits=true');
 });
