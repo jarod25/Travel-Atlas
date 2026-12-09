@@ -25,18 +25,14 @@ export function ArchiveTools() {
   }
 
   function download() {
-    void run(async () => {
-      const archive = await atlasApi.exportArchive();
-      const blob = new Blob([JSON.stringify(archive)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download =
-        'travel-atlas-' + new Date().toISOString().slice(0, 10) + '.atlas-backup.json';
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMessage('Archive generated. Keep the downloaded file in a private location.');
-    });
+    setError('');
+    setManifest(null);
+    const anchor = document.createElement('a');
+    anchor.href = '/api/v1/archives/native';
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.click();
+    setMessage('Download requested. Keep the downloaded file in a private location.');
   }
 
   function verify(file: File) {
