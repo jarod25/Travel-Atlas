@@ -1,0 +1,35 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createAtlasApi } from './api.js';
+
+describe('Atlas API transports', () => {
+  it('keeps independent clients isolated and preserves mutation headers', async () => {
+    const first = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: 'first' }));
+    const second = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: 'second' }));
+    const one = createAtlasApi(first);
+    const two = createAtlasApi(second);
+
+    expect(await one.updateTrip('trip-id', 2, { title: 'Edited' })).toEqual({ id: 'first' });
+    expect(first).toHaveBeenCalledWith('/api/v1/trips/trip-id', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': '"2"' },
+      body: JSON.stringify({ title: 'Edited' }),
+    });
+    expect(second).not.toHaveBeenCalled();
+    expect(await two.trip('trip-id')).toEqual({ id: 'second' });
+    expect(first).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates a custom transport refusal without falling back to the network', async () => {
+    const response = Response.json({ error: 'Unavailable in demo' }, { status: 403 });
+    const transport = vi.fn<typeof fetch>().mockResolvedValue(response);
+    const client = createAtlasApi(transport);
+    const globalFetch = vi.spyOn(globalThis, 'fetch');
+    try {
+      await expect(client.exportArchive()).rejects.toThrow('Unavailable in demo');
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(globalFetch).not.toHaveBeenCalled();
+    } finally {
+      globalFetch.mockRestore();
+    }
+  });
+});
