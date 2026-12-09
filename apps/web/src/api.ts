@@ -281,10 +281,12 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
     trip: (id: string) => request<Trip>(`/trips/${encodeURIComponent(id)}`),
     addTrip: (title: string, parentTripId: string | null = null) =>
       post<Trip>('/trips', { title, parentTripId }),
-    days: (id: string) => request<TripDay[]>(`/trips/${encodeURIComponent(id)}/days`),
-    combinedDays: (id: string) =>
+    days: (id: string, signal?: AbortSignal) =>
+      request<TripDay[]>(`/trips/${encodeURIComponent(id)}/days`, signal ? { signal } : undefined),
+    combinedDays: (id: string, signal?: AbortSignal) =>
       request<(TripDay & { tripTitle: string; depth: number })[]>(
         `/trips/${encodeURIComponent(id)}/combined-days`,
+        signal ? { signal } : undefined,
       ),
     addDay: (id: string, localDate: string | null) =>
       post<TripDay>(`/trips/${id}/days`, { localDate }),
@@ -300,7 +302,8 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
         headers: { 'If-Match': `"${revision}"` },
         body: JSON.stringify({ localDate }),
       }),
-    timeline: (id: string, day: string) => request<Timeline>(`/trips/${id}/days/${day}/timeline`),
+    timeline: (id: string, day: string, signal?: AbortSignal) =>
+      request<Timeline>(`/trips/${id}/days/${day}/timeline`, signal ? { signal } : undefined),
     places: (search: string, signal?: AbortSignal) =>
       request<Place[]>(`/places?q=${encodeURIComponent(search)}`, signal ? { signal } : undefined),
     addPlace: (name: string) => post<Place>('/places', { name }),
@@ -339,8 +342,11 @@ export function createAtlasApi(transport: typeof fetch = (input, init) => fetch(
       post<unknown>(`/trips/${id}/days/${day}/reorder`, { visitIds }),
     archiveVisit: (id: string, day: string, visit: string) =>
       request<unknown>(`/trips/${id}/days/${day}/visits/${visit}`, { method: 'DELETE' }),
-    archivedVisits: (id: string, day: string) =>
-      request<ArchivedVisitRow[]>(`/trips/${id}/days/${day}/archived-visits`),
+    archivedVisits: (id: string, day: string, signal?: AbortSignal) =>
+      request<ArchivedVisitRow[]>(
+        `/trips/${id}/days/${day}/archived-visits`,
+        signal ? { signal } : undefined,
+      ),
     restoreVisit: (id: string, day: string, visit: string) =>
       post<unknown>(`/trips/${id}/days/${day}/visits/${visit}/restore`, {}),
     suggestLegTimeZones: (id: string) =>
