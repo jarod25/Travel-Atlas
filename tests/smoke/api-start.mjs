@@ -14,6 +14,7 @@ const child = spawn(process.execPath, ['apps/api/dist/server.js'], {
   stdio: 'ignore',
 });
 let exited = false;
+let startupPassed = false;
 child.once('exit', () => {
   exited = true;
 });
@@ -39,11 +40,25 @@ try {
     }
   }
   assert.ok(ready, `Compiled API did not respond: ${lastError?.message ?? 'timeout'}`);
+  startupPassed = true;
   console.log('Compiled API startup and migrated database HTTP smoke test passed.');
 } finally {
   if (!exited) {
     const stopped = once(child, 'exit');
     child.kill('SIGTERM');
-    await Promise.race([stopped, sleep(3000)]);
+    const timeout = new AbortController();
+    let result;
+    try {
+      result = await Promise.race([stopped, sleep(5000, null, { signal: timeout.signal })]);
+      if (result === null) {
+        child.kill('SIGKILL');
+        await stopped;
+      }
+    } finally {
+      timeout.abort();
+    }
+    if (startupPassed && process.platform !== 'win32') {
+      assert.deepEqual(result, [0, null], 'API must shut down cleanly on SIGTERM');
+    }
   }
 }

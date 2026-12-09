@@ -22,3 +22,26 @@ compare commits. Compare equivalent fixture sizes, runtime versions, settings
 and hardware. Do not infer production capacity from local microbenchmarks or
 CI timings alone. Browser rendering, real external routing, concurrent users,
 database RSS/CPU and backup/restore under load remain separate measurements.
+
+## Shared VPS runtime diagnostics
+
+The workload and hard-container benchmarks distinguish V8 heap used/total,
+external memory, ArrayBuffers and RSS. ArrayBuffers are included in external
+memory; do not add them together. The memory breakdown is a point-in-time
+sample, not an allocation peak. The cgroup peak is cumulative for that
+container and excludes the separate PostgreSQL service.
+
+The Dec 9, 2026 comparison in PR #144 used 1,000 synthetic trips, 9,000
+routes, a 384 MiB API container, one CPU and no additional swap. Both profiles
+used a 256 MiB old-space cap and completed without OOM. The semi-space 4 MiB
+profile reached 297.25 MiB cgroup peak; the 16 MiB profile reached 322.68 MiB.
+The former is a candidate, not a production default. The fixed profile order
+can favor the second run through database cache warming. Repeat with the
+current build and measure PostgreSQL and the other VPS services separately.
+
+During deployment, send SIGTERM and allow active requests to drain before
+forcing a stop. The API closes its database pool through the Fastify close hook.
+The compiled Linux smoke test verifies a clean signal exit. The supervisor's
+stop timeout must account for long-running requests; this does not guarantee
+that every request finishes before a forced stop. No public exposure, container
+resource limits or production deployment are enabled by these changes.
