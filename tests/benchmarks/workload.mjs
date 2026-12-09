@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { performance } from 'node:perf_hooks';
+import postgres from 'postgres';
+
+// Never point this write-heavy workload at a personal or shared database.
+const url = process.env.DATABASE_URL;
+if (
+  process.env.ATLAS_BENCH_DISPOSABLE !== '1' ||
+  !url ||
+  new URL(url).pathname !== '/atlas_benchmark' ||
+  !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)
+) {
+  throw new Error('Require ATLAS_BENCH_DISPOSABLE=1 and local atlas_benchmark database');
+}
+const tiers = process.argv.slice(2).map(Number);
+if (
+  !tiers.length ||
+  tiers.some((n, i) => !Number.isSafeInteger(n) || n < 1 || n > 10000 || (i > 0 && n <= tiers[i - 1]))
+) {
+  throw new Error('Provide increasing trip counts, 1–10000');
+}
+const sql = postgres(url, { max: 1 });
+const pointsPerRoute = 100;
+
+async function seed(from, to) {
+  // Deterministic synthetic UUIDs and positions, no real travel records.
+  await sql.begin(async (tx) => {
+    await tx`
+      INSERT INTO trips (id, title)
+      SELECT md5('bench-trip-' || i)::uuid, 'Synthetic benchmark ' || i
+      FROM generate_series(${from}::int, ${to}::int) i
+    `;
+    await tx`
+      INSERT INTO trip_days (id, trip_id, local_date, position)
+      SELECT md5('bench-day-' || i)::uuid, md5('bench-trip-' || i)::uuid,
+        DATE '2026-01-01' + (i % 365), 0
+      FROM generate_series(${from}::int, ${to}::int) i
+    `;
+    await tx`
+      INSERT INTO places (id, name, location, location_confidence)
+      SELECT md5('bench-place-' || i || '-' || p)::uuid,
+        'Synthetic Place ' || i || '-' || p,
+        ST_SetSRID(ST_MakePoint((i % 1000) * 0.001 + p * 0.001, (i % 500) * 0.001), 4326),
+        'estimated'
+      FROM generate_series(${from}::int, ${to}::int) i CROSS JOIN generate_series(0, 9) p
+    `;
+    await tx`
+      INSERT INTO visits (id, trip_id, trip_day_id, place_id, position)
+      SELECT md5('bench-visit-' || i || '-' || p)::uuid, md5('bench-trip-' || i)::uuid,
+        md5('bench-day-' || i)::uuid, md5('bench-place-' || i || '-' || p)::uuid, p
+      FROM generate_series(${from}::int, ${to}::int) i CROSS JOIN generate_series(0, 9) p
+    `;
+    await tx`
+      INSERT INTO legs (id, trip_id, from_visit_id, to_visit_id, transport_mode)
+      SELECT md5('bench-leg-' || i || '-' || p)::uuid, md5('bench-trip-' || i)::uuid,
+        md5('bench-visit-' || i || '-' || p)::uuid,
+        md5('bench-visit-' || i || '-' || (p + 1))::uuid, 'walking'
+      FROM generate_series(${from}::int, ${to}::int) i CROSS JOIN generate_series(0, 8) p
+    `;
+    await tx`
+      WITH template AS (
+        SELECT ST_SetSRID(ST_MakeLine(ST_MakePoint(p * 0.001 / 99, 0) ORDER BY p), 4326) AS line
+        FROM generate_series(0, 99) p
+      )
+      INSERT INTO route_versions (id, trip_id, leg_id, version_number, geometry, origin, confidence)
+      SELECT md5('bench-route-' || i || '-' || p)::uuid, md5('bench-trip-' || i)::uuid,
+        md5('bench-leg-' || i || '-' || p)::uuid, 1,
+        ST_Translate(template.line, (i % 1000) * 0.001 + p * 0.001, (i % 500) * 0.001),
+        'calculated', 'estimated'
+      FROM generate_series(${from}::int, ${to}::int) i
+      CROSS JOIN generate_series(0, 8) p CROSS JOIN template
+    `;
+    await tx`
+      UPDATE legs l SET selected_route_version_id = r.id
+      FROM route_versions r WHERE r.leg_id = l.id AND l.selected_route_version_id IS NULL
+    `;
+  });
+  await sql`ANALYZE`;
+}
+
+async function nextMessage(child) {
+  const [message] = await once(child, 'message', { signal: AbortSignal.timeout(60000) });
+  return message;
+}
+
+async function fetchBytes(address, path) {
+  const start = performance.now();
+  const response = await fetch(address + path, { signal: AbortSignal.timeout(120000) });
+  let bytes = 0;
+  for await (const chunk of response.body) bytes += chunk.byteLength;
+  return { status: response.status, ms: performance.now() - start, bytes };
+}
+
+async function measure(child, address, path, repeats, expectedStatus = 200) {
+  const samples = [];
+  for (let i = 0; i < repeats; i++) {
+    const beforePromise = nextMessage(child);
+    child.send('metrics');
+    const before = await beforePromise;
+    const response = await fetchBytes(address, path);
+    assert.equal(response.status, expectedStatus, path);
+    const afterPromise = nextMessage(child);
+    child.send('metrics');
+    const after = await afterPromise;
+    samples.push({ ...response, cpuMs: after.cpuMs - before.cpuMs, ...after });
+    // Keep per-request CPU separate from cumulative process CPU.
+    samples.at(-1).cpuMs = after.cpuMs - before.cpuMs;
+  }
+  return {
+    path,
+    samples,
+    medianMs: [...samples].sort((a, b) => a.ms - b.ms)[Math.floor(samples.length / 2)].ms,
+  };
+}
+
+try {
+  const [guard] = await sql`
+    SELECT current_database() AS name,
+      (SELECT count(*) FROM trips) + (SELECT count(*) FROM places) +
+      (SELECT count(*) FROM app_settings) + (SELECT count(*) FROM evidence) +
+      (SELECT count(*) FROM media_assets) AS existing
+  `;
+  assert.equal(guard.name, 'atlas_benchmark');
+  assert.equal(Number(guard.existing), 0, 'Refusing nonempty benchmark database');
+  let previous = 0;
+  for (const count of tiers) {
+    const start = performance.now();
+    await seed(previous + 1, count);
+    const seedMs = performance.now() - start;
+    previous = count;
+    const [fixture] = await sql`
+      SELECT (SELECT count(*) FROM visits) AS visits,
+        (SELECT count(*) FROM legs) AS legs,
+        (SELECT sum(ST_NPoints(geometry)) FROM route_versions) AS coordinates,
+        pg_database_size(current_database()) AS bytes
+    `;
+    assert.equal(Number(fixture.visits), count * 10);
+    assert.equal(Number(fixture.legs), count * 9);
+    assert.equal(Number(fixture.coordinates), count * 9 * pointsPerRoute);
+    const [ids] = await sql`
+      SELECT md5('bench-trip-1')::uuid AS trip, md5('bench-day-1')::uuid AS day,
+        md5('bench-leg-1-0')::uuid AS leg
+    `;
+    const child = fork('tests/benchmarks/workload-server.mjs', [], { stdio: 'inherit' });
+    try {
+      const ready = await nextMessage(child);
+      assert.equal(ready.type, 'ready');
+      const paths = [
+        '/api/v1/trips',
+        '/api/v1/trips/' + ids.trip + '/days/' + ids.day + '/timeline',
+        '/api/v1/legs/' + ids.leg + '/routes',
+        '/api/v1/explore/geojson',
+      ];
+      // Validate actual response contents at the smallest tier.
+      if (count === tiers[0]) {
+        const response = await fetch(ready.address + '/api/v1/explore/geojson');
+        assert.equal(response.status, 200);
+        const collection = await response.json();
+        assert.equal(collection.features.length, count * 19);
+      }
+      const results = [];
+      for (const path of paths) results.push(await measure(child, ready.address, path, 3));
+      // Archive v1 is deliberately capped at 64 MiB. Measure accepted and refused exports.
+      const archive = await fetchBytes(ready.address, '/api/v1/archives/native');
+      assert.ok([200, 422, 413].includes(archive.status), 'Unexpected archive status');
+      const metricsPromise = nextMessage(child);
+      child.send('metrics');
+      const final = await metricsPromise;
+      console.log(
+        JSON.stringify({
+          trips: count,
+          visits: Number(fixture.visits),
+          legs: Number(fixture.legs),
+          coordinates: Number(fixture.coordinates),
+          databaseMiB: Number(fixture.bytes) / 1048576,
+          seedMs,
+          startup: ready,
+          requests: results,
+          archive,
+          final,
+        }),
+      );
+    } finally {
+      const stopped = once(child, 'exit');
+      if (child.connected) child.send('stop');
+      else child.kill('SIGTERM');
+      await stopped;
+    }
+  }
+} finally {
+  await sql.end();
+}
