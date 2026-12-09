@@ -17,15 +17,15 @@
 
 ## Technology
 
-| Area                    | Selected technology                                  |
-| ----------------------- | ---------------------------------------------------- |
-| Web client              | React, TypeScript, Vite                              |
-| API                     | Fastify, TypeScript                                  |
-| Database                | PostgreSQL, PostGIS, Drizzle ORM                     |
-| Interactive map         | MapLibre GL JS (CDN-loaded); OpenFreeMap tiles       |
-| Data exchange           | GeoJSON and portable native backups; GPX later       |
-| Quality                 | Vitest, TypeScript, ESLint, Prettier, GitHub Actions |
-| Workspace               | pnpm monorepo                                        |
+| Area            | Selected technology                                  |
+| --------------- | ---------------------------------------------------- |
+| Web client      | React, TypeScript, Vite                              |
+| API             | Fastify, TypeScript                                  |
+| Database        | PostgreSQL, PostGIS, Drizzle ORM                     |
+| Interactive map | MapLibre GL JS (CDN-loaded); OpenFreeMap tiles       |
+| Data exchange   | GeoJSON and portable native backups; GPX later       |
+| Quality         | Vitest, TypeScript, ESLint, Prettier, GitHub Actions |
+| Workspace       | pnpm monorepo                                        |
 
 The repository contains a functional local Explore and Trip Editor foundation, **not** the complete product scope. See [Lot 3 feature guide](docs/TRIP_EDITOR.md), [API guide](docs/API.md), [routing guide](docs/LOT4_ROUTING.md) and [portable archives](docs/LOT5_PORTABILITY.md) for supported operations and limitations.
 

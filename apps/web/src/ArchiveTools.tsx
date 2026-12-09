@@ -31,7 +31,8 @@ export function ArchiveTools() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = 'travel-atlas-' + new Date().toISOString().slice(0, 10) + '.atlas-backup.json';
+      anchor.download =
+        'travel-atlas-' + new Date().toISOString().slice(0, 10) + '.atlas-backup.json';
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMessage('Archive generated. Keep the downloaded file in a private location.');
