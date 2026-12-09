@@ -17,13 +17,7 @@ if (
 const sql = postgres(url, { max: 1 });
 const rounds = 20;
 const perRound = 25;
-const profiles = [
-  'default',
-  'heap256-semi4',
-  'heap256-semi8',
-  'heap256-semi16',
-  'heap256-semi32',
-];
+const profiles = ['default', 'heap256-semi4', 'heap256-semi8', 'heap256-semi16', 'heap256-semi32'];
 
 async function seed(from, to) {
   // Deterministic synthetic UUIDs and positions, no real travel records.
