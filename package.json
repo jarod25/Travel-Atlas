@@ -20,6 +20,7 @@
     "db:migrate": "pnpm --filter @travel-atlas/database db:migrate",
     "archive:export": "node packages/database/dist/archive-cli.js export",
     "archive:restore": "node packages/database/dist/archive-cli.js restore",
+    "archive:verify": "node packages/database/dist/archive-cli.js verify",
     "smoke:api": "node tests/smoke/api-start.mjs",
     "smoke:web": "node tests/smoke/web-api-journey.mjs",
     "test:e2e": "playwright test"

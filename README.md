@@ -2,7 +2,7 @@
 
 **Travel Atlas** is an open-standards-based, full-stack geospatial application for reconstructing, organizing, and visualizing travel histories. The project combines interactive maps, multimodal route modeling, chronological trip management, and geographic data provenance.
 
-> **Status:** Explore, Trip Editor and Lot 4 provider routing are implemented. Real public-provider end-to-end acceptance remains separate from automated tests. Lot 5 portable data exchange is in development; GPS recording, authentication and deployment remain future work.
+> **Status:** Explore, Trip Editor and Lot 4 provider routing are implemented. Real public-provider end-to-end acceptance remains separate from automated tests. Lot 5 GeoJSON exchange and native backup/restore are implemented for local use; GPS recording, authentication and deployment remain future work.
 
 ## Project goals
 
@@ -17,15 +17,15 @@
 
 ## Technology
 
-| Area                    | Selected technology                                  |
-| ----------------------- | ---------------------------------------------------- |
-| Web client              | React, TypeScript, Vite                              |
-| API                     | Fastify, TypeScript                                  |
-| Database                | PostgreSQL, PostGIS, Drizzle ORM                     |
-| Interactive map         | MapLibre GL JS (CDN-loaded); OpenFreeMap tiles       |
-| Data exchange (planned) | GeoJSON and portable native backups; GPX later       |
-| Quality                 | Vitest, TypeScript, ESLint, Prettier, GitHub Actions |
-| Workspace               | pnpm monorepo                                        |
+| Area            | Selected technology                                  |
+| --------------- | ---------------------------------------------------- |
+| Web client      | React, TypeScript, Vite                              |
+| API             | Fastify, TypeScript                                  |
+| Database        | PostgreSQL, PostGIS, Drizzle ORM                     |
+| Interactive map | MapLibre GL JS (CDN-loaded); OpenFreeMap tiles       |
+| Data exchange   | GeoJSON and portable native backups; GPX later       |
+| Quality         | Vitest, TypeScript, ESLint, Prettier, GitHub Actions |
+| Workspace       | pnpm monorepo                                        |
 
 The repository contains a functional local Explore and Trip Editor foundation, **not** the complete product scope. See [Lot 3 feature guide](docs/TRIP_EDITOR.md), [API guide](docs/API.md), [routing guide](docs/LOT4_ROUTING.md) and [portable archives](docs/LOT5_PORTABILITY.md) for supported operations and limitations.
 

@@ -171,7 +171,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 function post<T>(path: string, payload: unknown) {
   return request<T>(path, { method: 'POST', body: JSON.stringify(payload) });
 }
+export interface ArchiveManifest {
+  format: 'travel-atlas';
+  version: number;
+  media: string;
+  createdAt: string;
+  tables: { name: string; rows: number; sha256: string }[];
+  totalRows: number;
+}
+
 export const atlasApi = {
+  exportArchive: () => request<unknown>('/archives/native', { cache: 'no-store' }),
+  verifyArchive: (document: unknown) => post<ArchiveManifest>('/archives/verify', document),
   inspectGeoJson: (document: unknown) => post<ImportFeature[]>('/geojson/inspect', { document }),
   analyzeGeoJson: (input: GeoJsonRequest) => post<GeoJsonPlan>('/geojson/analyze', input),
   confirmGeoJson: (input: GeoJsonRequest, reviewToken: string) =>

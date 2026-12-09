@@ -28,6 +28,7 @@ exports/
 *.db
 *.dump
 *.backup
+*.atlas-backup.json
 
 # IDE / OS
 .idea/

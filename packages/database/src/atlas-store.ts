@@ -31,8 +31,10 @@ import {
 import type { RouteCandidate, RouteInput } from './route-provider-repository.js';
 import { analyzeGeoJson, confirmGeoJson } from './geojson-import.js';
 import type { GeoJsonRequest } from './geojson-import.js';
+import { exportArchive } from './archive.js';
 
 export interface AtlasStore {
+  exportArchive(): ReturnType<typeof exportArchive>;
   analyzeGeoJson(request: GeoJsonRequest): ReturnType<typeof analyzeGeoJson>;
   confirmGeoJson(request: GeoJsonRequest, token: string): ReturnType<typeof confirmGeoJson>;
   routeInput(id: string): ReturnType<typeof routeInput>;
@@ -131,6 +133,7 @@ export function createAtlasStore(databaseUrl: string): AtlasStore {
   const db = drizzle(client);
 
   return {
+    exportArchive: () => exportArchive(db),
     analyzeGeoJson: (request) => analyzeGeoJson(db, request),
     confirmGeoJson: (request, token) => confirmGeoJson(db, request, token),
     routeInput: (id) => routeInput(db, id),

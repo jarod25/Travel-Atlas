@@ -18,6 +18,16 @@ Export refuses a nonempty media-assets table: file storage and verified media
 packaging are not implemented yet. No backup silently drops associated media.
 Archives over 64 MiB are rejected; this is a deliberate initial resource limit.
 
+### Browser export and verification
+
+Explore → Native backup downloads the entire native archive, independent of
+map filters. Verify an archive checks its envelope and SHA-256 checksums through
+the local API without writing any records. This is an integrity check, not proof
+of relational validity; only a restore into an isolated database exercises all
+database constraints. The API sets no-store on both endpoints and intentionally
+exposes no HTTP restore route. The MVP API is local-only and must not be exposed
+publicly until authentication is implemented.
+
 ### Export and restore
 
 Build the database package first. Set DATABASE_URL explicitly in your shell to
@@ -25,7 +35,8 @@ the migrated source database, then use:
 
 ```sh
 pnpm --filter @travel-atlas/database build
-pnpm archive:export travel-atlas.json
+pnpm archive:export travel-atlas.atlas-backup.json
+pnpm archive:verify travel-atlas.atlas-backup.json
 ```
 
 The CLI never overwrites an existing output file. Keep archives outside Git and
@@ -37,7 +48,7 @@ explicitly (not the personal database). Set ATLAS_RESTORE_DATABASE_URL to the ne
 database connection string, distinct from DATABASE_URL, then run:
 
 ```sh
-pnpm archive:restore travel-atlas.json
+pnpm archive:restore travel-atlas.atlas-backup.json
 ```
 
 The restore validates the complete manifest, checksums, column sets, hierarchy and
@@ -49,5 +60,5 @@ records are deleted and no constraints or triggers are disabled. A failing
 restore rolls back the entire operation.
 
 This is an MVP backup/restore CLI, not a migration between arbitrary archive
-versions. GeoJSON exchange and its review UI are described in [LOT5_GEOJSON.md](LOT5_GEOJSON.md). Technical
+versions. Verification does not require a database connection. GeoJSON exchange and its review UI are described in [LOT5_GEOJSON.md](LOT5_GEOJSON.md). Technical
 PostgreSQL backups (pg_dump/pg_restore) remain a separate infrastructure concern.
