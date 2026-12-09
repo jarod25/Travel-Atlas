@@ -141,7 +141,16 @@ export async function saveCandidate(
   });
 }
 
-export async function listRoutes(db: PostgresJsDatabase, id: string) {
+export async function listRoutes(db: PostgresJsDatabase, id: string, summary = false) {
+  // The editor only previews pending proposals. Historical geometry remains in
+  // the database and the full API/export; avoid decoding it on every Leg selection.
+  const proposalGeometry = summary
+    ? sql`CASE WHEN status = 'pending' THEN ST_AsGeoJSON(geometry, 15)::json END`
+    : sql`ST_AsGeoJSON(geometry, 15)::json`;
+  const proposalDistance = summary
+    ? sql`CASE WHEN status = 'pending' THEN ST_Length(geometry::geography) END`
+    : sql`ST_Length(geometry::geography)`;
+  const versionGeometry = summary ? sql`NULL::json` : sql`ST_AsGeoJSON(rv.geometry, 15)::json`;
   return db.transaction(
     async (tx) => {
       const [leg] = await tx.select().from(legs).where(eq(legs.id, id));
@@ -149,14 +158,14 @@ export async function listRoutes(db: PostgresJsDatabase, id: string) {
       const proposals = await tx.execute(sql`
     SELECT id, status, provider, parameters, created_at AS "createdAt",
       accepted_route_version_id AS "acceptedRouteVersionId",
-      ST_AsGeoJSON(geometry, 15)::json AS geometry,
-      ST_Length(geometry::geography) AS "distanceMeters"
+      ${proposalGeometry} AS geometry,
+      ${proposalDistance} AS "distanceMeters"
     FROM route_proposals WHERE leg_id = ${id} ORDER BY created_at DESC, id
   `);
       const input = await routeInput(tx, id);
       const versions = await tx.execute(sql`
     SELECT rv.id, rv.version_number AS "versionNumber", rv.provider, rv.confidence, rv.origin,
-      rv.distance_meters AS "distanceMeters", ST_AsGeoJSON(rv.geometry, 15)::json AS geometry,
+      rv.distance_meters AS "distanceMeters", ${versionGeometry} AS geometry,
       (rv.geometry IS NOT NULL AND ${input !== null} AND (
         EXISTS (
           SELECT 1 FROM route_proposals p

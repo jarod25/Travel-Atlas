@@ -248,6 +248,27 @@ describe('Provider candidates', () => {
     expect(routes?.versions[0].confidence).toBe('estimated');
     expect(routes?.selectedVersionId).toBe(routes?.versions[0].id);
     expect(routes?.proposals[0].acceptedRouteVersionId).toBe(routes?.selectedVersionId);
+    const next = await saveCandidate(db, f.input, { ...candidate, waypoints: [[0.2, 0.5]] });
+    expect(next.status).toBe('ok');
+    const full = await listRoutes(db, f.leg.id);
+    const summary = await listRoutes(db, f.leg.id, true);
+    expect(summary).toEqual({
+      selectedVersionId: full!.selectedVersionId,
+      proposals: full!.proposals.map((proposal) =>
+        proposal.status === 'pending'
+          ? proposal
+          : { ...proposal, geometry: null, distanceMeters: null },
+      ),
+      versions: full!.versions.map((version) => ({ ...version, geometry: null })),
+    });
+    expect(full!.versions[0].geometry).toEqual(candidate.geometry);
+    expect(full!.proposals.every((proposal) => proposal.geometry !== null)).toBe(true);
+    expect(summary!.proposals.find((proposal) => proposal.status === 'pending')?.geometry).toEqual(
+      candidate.geometry,
+    );
+    expect(Buffer.byteLength(JSON.stringify(summary))).toBeLessThan(
+      Buffer.byteLength(JSON.stringify(full)),
+    );
   });
 
   it('restores a compatible historical version and rejects stale selection', async () => {

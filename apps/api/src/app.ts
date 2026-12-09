@@ -918,11 +918,20 @@ export function buildApp(
     required: ['legId'],
     properties: { legId: uuid },
   } as const;
-  app.get<{ Params: { legId: string } }>(
+  app.get<{ Params: { legId: string }; Querystring: { summary?: boolean } }>(
     '/api/v1/legs/:legId/routes',
-    { schema: { params: legParams } },
+    {
+      schema: {
+        params: legParams,
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { summary: { type: 'boolean' } },
+        },
+      },
+    },
     async (request, reply) => {
-      const result = await store.listRoutes(request.params.legId);
+      const result = await store.listRoutes(request.params.legId, request.query.summary ?? false);
       return result ?? reply.code(404).send({ error: 'Leg not found' });
     },
   );

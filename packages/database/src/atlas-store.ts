@@ -53,7 +53,7 @@ export interface AtlasStore {
   analyzeGeoJson(request: GeoJsonRequest): ReturnType<typeof analyzeGeoJson>;
   confirmGeoJson(request: GeoJsonRequest, token: string): ReturnType<typeof confirmGeoJson>;
   routeInput(id: string): ReturnType<typeof routeInput>;
-  listRoutes(id: string): ReturnType<typeof listRoutes>;
+  listRoutes(id: string, summary?: boolean): ReturnType<typeof listRoutes>;
   selectRouteVersion(
     id: string,
     versionId: string,
@@ -154,7 +154,7 @@ export function createAtlasStore(databaseUrl: string, maxConnections?: number): 
     analyzeGeoJson: (request) => analyzeGeoJson(db, request),
     confirmGeoJson: (request, token) => confirmGeoJson(db, request, token),
     routeInput: (id) => routeInput(db, id),
-    listRoutes: (id) => listRoutes(db, id),
+    listRoutes: (id, summary) => listRoutes(db, id, summary),
     selectRouteVersion: (id, versionId, revision) =>
       selectRouteVersion(db, id, versionId, revision),
     saveCandidate: (input, candidate) => saveCandidate(db, input, candidate),
