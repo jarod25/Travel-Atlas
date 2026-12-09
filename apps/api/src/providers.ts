@@ -55,28 +55,38 @@ function position(value: unknown): value is Position {
   );
 }
 
-function line(value: unknown): Position[] {
-  if (
-    !Array.isArray(value) ||
-    value.length < 2 ||
-    value.length > 200000 ||
-    !value.every(position)
-  ) {
+const maxRouteCoordinates = 200000;
+type CoordinateBudget = { remaining: number };
+
+function consumeCoordinates(budget: CoordinateBudget, count: number) {
+  if (count > budget.remaining) throw new ProviderError('Provider route is too large');
+  budget.remaining -= count;
+}
+
+function line(value: unknown, budget: CoordinateBudget): Position[] {
+  if (!Array.isArray(value) || value.length < 2) {
     throw new ProviderError('Provider returned an invalid route geometry');
   }
-  const points = value.map(([lon, lat]) => [lon, lat] as Position);
-  if (!points.some((point) => point[0] !== points[0][0] || point[1] !== points[0][1])) {
-    throw new ProviderError('Provider returned a route with no length');
+  consumeCoordinates(budget, value.length);
+  const points: Position[] = [];
+  let hasLength = false;
+  for (const point of value) {
+    if (!position(point)) throw new ProviderError('Provider returned an invalid route geometry');
+    const [lon, lat] = point;
+    if (points.length && (lon !== points[0][0] || lat !== points[0][1])) hasLength = true;
+    points.push([lon, lat]);
   }
+  if (!hasLength) throw new ProviderError('Provider returned a route with no length');
   return points;
 }
 
 // Native Valhalla JSON serializes its leg shapes as encoded polyline6.
-function decodePolyline6(value: string): Position[] {
+function decodePolyline6(value: string, budget: CoordinateBudget): Position[] {
   let index = 0;
   let lat = 0;
   let lon = 0;
   const points: Position[] = [];
+  let hasLength = false;
   function delta() {
     let result = 0;
     let shift = 0;
@@ -92,23 +102,29 @@ function decodePolyline6(value: string): Position[] {
   while (index < value.length) {
     lat += delta();
     lon += delta();
-    points.push([lon / 1e6, lat / 1e6]);
-    if (points.length > 200000) throw new ProviderError('Provider route is too large');
+    consumeCoordinates(budget, 1);
+    const point: Position = [lon / 1e6, lat / 1e6];
+    if (!position(point)) throw new ProviderError('Provider returned an invalid route geometry');
+    if (points.length && (point[0] !== points[0][0] || point[1] !== points[0][1])) hasLength = true;
+    points.push(point);
   }
-  return line(points);
+  if (points.length < 2) throw new ProviderError('Provider returned an invalid route geometry');
+  if (!hasLength) throw new ProviderError('Provider returned a route with no length');
+  return points;
 }
 
 function geometry(value: unknown): RouteGeometry {
   const data = object(value);
+  const budget = { remaining: maxRouteCoordinates };
   if (data.type === 'LineString') {
-    return { type: 'LineString', coordinates: line(data.coordinates) };
+    return { type: 'LineString', coordinates: line(data.coordinates, budget) };
   }
   if (
     data.type === 'MultiLineString' &&
     Array.isArray(data.coordinates) &&
     data.coordinates.length
   ) {
-    return { type: 'MultiLineString', coordinates: data.coordinates.map(line) };
+    return { type: 'MultiLineString', coordinates: data.coordinates.map((segment) => line(segment, budget)) };
   }
   throw new ProviderError('Provider did not return a line geometry');
 }
@@ -209,9 +225,10 @@ export function createProviders(config: ProviderConfig, fetcher: typeof fetch = 
       if (trip.legs.length !== locations.length - 1) {
         throw new ProviderError('Provider returned an incomplete route');
       }
+      const budget = { remaining: maxRouteCoordinates };
       const lines = trip.legs.map((leg) => {
         const shape = object(leg).shape;
-        if (typeof shape === 'string') return decodePolyline6(shape);
+        if (typeof shape === 'string') return decodePolyline6(shape, budget);
         throw new ProviderError('Expected a Valhalla polyline6 shape');
       });
       return {
