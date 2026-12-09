@@ -1497,8 +1497,8 @@ export function App() {
           {tilesOnly && (
             <p role="status">
               Too many routes for the overview. Zoom in to load route tiles; original routes remain
-              available in the export. Regional tiles may include matching routes outside the selected
-              overview cell.
+              available in the export. Regional tiles may include matching routes outside the
+              selected overview cell.
             </p>
           )}
           {worldOverview && (
@@ -1534,7 +1534,10 @@ export function App() {
             routeTiles={
               fallbackMap
                 ? routeTileTemplate(scope.fallbackOverview, true, tripId)
-                : worldOverview && (!overviewCell || tilesOnly) && loadedMap?.key === mapKey && scope.overview
+                : worldOverview &&
+                    (!overviewCell || tilesOnly) &&
+                    loadedMap?.key === mapKey &&
+                    scope.overview
                   ? routeTileTemplate(scope.overview, true)
                   : undefined
             }
