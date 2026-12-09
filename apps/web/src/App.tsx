@@ -15,6 +15,7 @@ import type {
 } from './api';
 import { MapCanvas } from './MapCanvas';
 import type { ColorMode } from './MapCanvas';
+import { routeTileTemplate } from './route-tile-transport';
 import type { MapBounds } from './map-bounds';
 import { descendantTripIds, emptyFeatures, visibleFeatures } from './map-data';
 import { describeLeg, describeLegTimes } from './leg-display';
@@ -1466,8 +1467,8 @@ export function App() {
           />
           {worldOverview && (
             <p className="map-filter-note">
-              World overview: visit clusters and simplified display routes. Select a trip for
-              original geometry. Export includes all matching original geometry, not just the
+              World overview: visit clusters and simplified routes. Zoom in for detailed route tiles,
+              or select a trip for original geometry. Export includes all matching original geometry, not just the
               region.
               {overviewCell && (
                 <button onClick={() => setOverviewCell(undefined)}>Back to world overview</button>
@@ -1494,6 +1495,11 @@ export function App() {
               overviewCell,
             ].join(':')}
             fitBoundsOverride={overviewBounds}
+            routeTiles={
+              worldOverview && !overviewCell && loadedMap?.key === mapKey && scope.overview
+                ? routeTileTemplate(scope.overview)
+                : undefined
+            }
             onSelect={selectExploreFeature}
           />
           {selectedMapItem && (
