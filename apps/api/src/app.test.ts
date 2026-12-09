@@ -649,3 +649,62 @@ describe('Explore scope API', () => {
     }
   });
 });
+
+describe('Heavy read admission budget', () => {
+  it('rejects overlapping full reads without calling the database and keeps health available', async () => {
+    const store = stub();
+    let start!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    store.getExplore = async () => {
+      calls++;
+      if (calls === 1) {
+        start();
+        await blocked;
+      }
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    const first = app.inject('/api/v1/explore/geojson').then((response) => response);
+    try {
+      await started;
+      const second = await app.inject('/api/v1/explore/geojson');
+      expect(second.statusCode).toBe(503);
+      expect(second.headers['retry-after']).toBe('2');
+      expect(calls).toBe(1);
+      expect((await app.inject('/api/v1/archives/native')).statusCode).toBe(503);
+      expect((await app.inject('/health')).statusCode).toBe(200);
+      release();
+      expect((await first).statusCode).toBe(200);
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+      expect(calls).toBe(2);
+    } finally {
+      release();
+      await first;
+      await app.close();
+    }
+  });
+
+  it('releases a slot when a handler fails', async () => {
+    const store = stub();
+    let calls = 0;
+    store.getExplore = async () => {
+      calls++;
+      if (calls === 1) throw new Error('Synthetic read failure');
+      return { type: 'FeatureCollection', features: [] };
+    };
+    const app = buildApp(store);
+    try {
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(500);
+      expect((await app.inject('/api/v1/explore/geojson')).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});

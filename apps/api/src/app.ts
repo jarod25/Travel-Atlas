@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { registerHeavyReadGate } from './heavy-read-gate.js';
 import {
   ArchiveError,
   archiveLimit,
@@ -31,6 +32,7 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
   app.get('/health', async () => ({ status: 'ok' }));
 
   if (!store) return app;
+  registerHeavyReadGate(app);
 
   app.get<{ Querystring: { includeArchived?: boolean } }>(
     '/api/v1/trips',
