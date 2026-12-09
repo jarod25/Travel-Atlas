@@ -61,7 +61,9 @@ export function mvtLayerProperties(data: Uint8Array, layerName: string) {
     const layer = fields(bytes(field));
     const name = layer.find((item) => item.number === 1);
     if (!name || decode.decode(bytes(name)) !== layerName) continue;
-    const keys = layer.filter((item) => item.number === 3).map((item) => decode.decode(bytes(item)));
+    const keys = layer
+      .filter((item) => item.number === 3)
+      .map((item) => decode.decode(bytes(item)));
     const values = layer
       .filter((item) => item.number === 4)
       .map((item) => {
