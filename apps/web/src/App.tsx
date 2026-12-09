@@ -214,7 +214,14 @@ export function App() {
   const archivedVisits = timeline ? loadedArchivedVisits : [];
   const [visitVisibility, setVisitVisibility] = useState<'active' | 'archived' | 'all'>('active');
   const [places, setPlaces] = useState<Place[]>([]);
-  const [features, setFeatures] = useState<FeatureCollection>(emptyFeatures);
+  const [loadedMap, setLoadedMap] = useState<{
+    tripId: string | null;
+    data: FeatureCollection;
+  } | null>(null);
+  const features = loadedMap?.tripId === tripId ? loadedMap.data : emptyFeatures;
+  const mapScope = useRef(tripId);
+  const mapRequest = useRef<AbortController | null>(null);
+  const [mapLoading, setMapLoading] = useState(false);
   const [tripName, setTripName] = useState('');
   const [newTripParentId, setNewTripParentId] = useState('');
   const [nextDayFirstVisit, setNextDayFirstVisit] = useState<VisitRow | null>(null);
@@ -396,14 +403,31 @@ export function App() {
     setArchivedVisits(archived);
   }, []);
   const loadExplore = useCallback(async () => {
-    setFeatures(await atlasApi.explore());
+    const scope = mapScope.current;
+    mapRequest.current?.abort();
+    const controller = new AbortController();
+    mapRequest.current = controller;
+    setMapLoading(true);
+    try {
+      const data = await atlasApi.explore(scope, controller.signal);
+      if (!controller.signal.aborted) setLoadedMap({ tripId: scope, data });
+    } catch (cause) {
+      if (!controller.signal.aborted) throw cause;
+    } finally {
+      if (!controller.signal.aborted) setMapLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    void execute(async () => {
-      await Promise.all([loadTrips(), loadExplore()]);
-    });
-  }, [execute, loadTrips, loadExplore]);
+    void execute(loadTrips);
+  }, [execute, loadTrips]);
+
+  useEffect(() => {
+    mapScope.current = tripId;
+    setLoadedMap(null);
+    void loadExplore().catch((cause: unknown) => setError(String(cause)));
+    return () => mapRequest.current?.abort();
+  }, [tripId, loadExplore]);
 
   useEffect(() => {
     if (!tripId) {
@@ -1365,6 +1389,7 @@ export function App() {
               Clear filters
             </button>
           </div>
+          {mapLoading && <p role="status">Loading map data…</p>}
           <GeoJsonTools exportFeatures={displayed} onImported={loadExplore} />
           <ArchiveTools />
           {filterMode && (
@@ -2087,6 +2112,7 @@ export function App() {
                   )}
                 </aside>
                 <section className={`editor-map mobile-${mobilePanel}`}>
+                  {mapLoading && <p role="status">Loading map data…</p>}
                   <MapCanvas
                     data={editorFeatures}
                     label="Map of selected trip and its saved geometry"
