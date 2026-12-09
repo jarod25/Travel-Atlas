@@ -1250,7 +1250,13 @@ export function buildApp(store?: AtlasStore, providers: Providers = configuredPr
         }
         region = { level, x, y };
       }
-      return store.getExplore(tripId, { fromDate, toDate, transportMode, confidence, cell: region });
+      return store.getExplore(tripId, {
+        fromDate,
+        toDate,
+        transportMode,
+        confidence,
+        cell: region,
+      });
     },
   );
   return app;
