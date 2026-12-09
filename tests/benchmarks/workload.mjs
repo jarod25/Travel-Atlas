@@ -156,6 +156,8 @@ try {
         '/api/v1/trips',
         '/api/v1/trips/' + ids.trip + '/days/' + ids.day + '/timeline',
         '/api/v1/legs/' + ids.leg + '/routes',
+        '/api/v1/explore/geojson?overview=true',
+        '/api/v1/explore/geojson?tripId=' + ids.trip,
         '/api/v1/explore/geojson',
       ];
       // Validate actual response contents at the smallest tier.
@@ -164,6 +166,17 @@ try {
         assert.equal(response.status, 200);
         const collection = await response.json();
         assert.equal(collection.features.length, count * 19);
+        const overviewResponse = await fetch(ready.address + '/api/v1/explore/geojson?overview=true');
+        assert.equal(overviewResponse.status, 200);
+        const overview = await overviewResponse.json();
+        assert.equal(
+          overview.features.reduce((sum, feature) => {
+            if (feature.properties.kind === 'visit') return sum + 1;
+            if (feature.properties.kind === 'cluster') return sum + Number(feature.properties.pointCount);
+            return sum;
+          }, 0),
+          count * 10,
+        );
       }
       const results = [];
       for (const path of paths) results.push(await measure(child, ready.address, path, 3));
