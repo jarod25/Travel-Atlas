@@ -29,6 +29,23 @@
 
 The repository contains a functional local Explore and Trip Editor foundation, **not** the complete product scope. See [Lot 3 feature guide](docs/TRIP_EDITOR.md), [API guide](docs/API.md), [routing guide](docs/LOT4_ROUTING.md) and [portable archives](docs/LOT5_PORTABILITY.md) for supported operations and limitations.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Owner["Owner · trip editor"] --> Web["React / TypeScript · MapLibre"]
+    Visitor["Visitor · public Explore"] --> Web
+    Web -->|REST API| API["Fastify · TypeScript"]
+    API --> ORM["Drizzle ORM"]
+    ORM --> DB[("PostgreSQL / PostGIS")]
+    API -->|Route proposals| Routing["Routing providers"]
+    Web -->|Basemap tiles| Tiles["OpenFreeMap"]
+    subgraph DEMO["Browser-only demo"]
+        Demo["React · MapLibre"] <--> Local[("Isolated browser data")]
+    end
+    Demo -->|Basemap tiles| Tiles
+```
+
 ## Getting started
 
 Requires **Node.js 24** and **pnpm 10.34.9**.
