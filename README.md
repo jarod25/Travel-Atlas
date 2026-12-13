@@ -29,6 +29,31 @@
 
 The repository contains a functional local Explore and Trip Editor foundation, **not** the complete product scope. See [Lot 3 feature guide](docs/TRIP_EDITOR.md), [API guide](docs/API.md), [routing guide](docs/LOT4_ROUTING.md) and [portable archives](docs/LOT5_PORTABILITY.md) for supported operations and limitations.
 
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph PROD["PROD — shared site"]
+        Visitor["Visitor"] --> PublicMap["React / MapLibre · public map"]
+        Owner["Owner"] --> Editor["React · private admin"]
+        Editor -->|Authenticated REST API| API["Fastify · TypeScript"]
+        API --> ORM["Drizzle ORM"]
+        ORM --> DB[("Private PostgreSQL / PostGIS")]
+        DB --> Draft["GeoJSON projection"]
+        Draft -->|Review and explicit publication| Published["Published GeoJSON"]
+        Published --> PublicMap
+    end
+    subgraph DEV["DEV — browser-only demo"]
+        Demo["React / MapLibre"] <--> Memory[("Temporary browser data")]
+    end
+    API -->|Route proposals| Routing["Routing providers"]
+    PublicMap --> Tiles["OpenFreeMap tiles"]
+    Editor --> Tiles
+    Demo --> Tiles
+```
+
+Staging uses an isolated private API and database. The public map reads only the approved static GeoJSON file, not the private API.
+
 ## Getting started
 
 Requires **Node.js 24** and **pnpm 10.34.9**.
