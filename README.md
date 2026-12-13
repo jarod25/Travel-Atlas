@@ -32,19 +32,27 @@ The repository contains a functional local Explore and Trip Editor foundation, *
 ## Architecture
 
 ```mermaid
-flowchart LR
-    Owner["Owner · trip editor"] --> Web["React / TypeScript · MapLibre"]
-    Visitor["Visitor · public Explore"] --> Web
-    Web -->|REST API| API["Fastify · TypeScript"]
-    API --> ORM["Drizzle ORM"]
-    ORM --> DB[("PostgreSQL / PostGIS")]
-    API -->|Route proposals| Routing["Routing providers"]
-    Web -->|Basemap tiles| Tiles["OpenFreeMap"]
-    subgraph DEMO["Browser-only demo"]
-        Demo["React · MapLibre"] <--> Local[("Isolated browser data")]
+flowchart TD
+    subgraph PROD["PROD — shared site"]
+        Visitor["Visitor"] --> PublicMap["React / MapLibre · public map"]
+        Owner["Owner"] --> Editor["React · private admin"]
+        Editor -->|Authenticated REST API| API["Fastify · TypeScript"]
+        API --> ORM["Drizzle ORM"]
+        ORM --> DB[("Private PostgreSQL / PostGIS")]
+        DB --> Draft["GeoJSON projection"]
+        Draft -->|Review and explicit publication| Published["Published GeoJSON"]
+        Published --> PublicMap
     end
-    Demo -->|Basemap tiles| Tiles
+    subgraph DEV["DEV — browser-only demo"]
+        Demo["React / MapLibre"] <--> Memory[("Temporary browser data")]
+    end
+    API -->|Route proposals| Routing["Routing providers"]
+    PublicMap --> Tiles["OpenFreeMap tiles"]
+    Editor --> Tiles
+    Demo --> Tiles
 ```
+
+Staging uses an isolated private API and database. The public map reads only the approved static GeoJSON file, not the private API.
 
 ## Getting started
 
