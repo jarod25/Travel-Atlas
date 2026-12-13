@@ -33,7 +33,7 @@ The repository currently contains a minimal web/API foundation and test infrastr
 
 ```mermaid
 flowchart LR
-    Web["React · TypeScript · Vite"] 
+    Web["React · TypeScript · Vite"]
     API["Fastify · TypeScript REST API"]
     Shared["Shared domain types"]
     Web -.->|Planned API integration| API
