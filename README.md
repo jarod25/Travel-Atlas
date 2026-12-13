@@ -29,6 +29,23 @@
 
 The repository currently contains a minimal web/API foundation and test infrastructure, **not** the full feature set shown above.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Web["React · TypeScript · Vite"]
+    API["Fastify · TypeScript REST API"]
+    Shared["Shared domain types"]
+    Web -.->|Planned API integration| API
+    Web -.-> Map["MapLibre GL JS · planned"]
+    API -.-> ORM["Drizzle ORM · planned"]
+    ORM -.-> DB[("PostgreSQL / PostGIS · planned")]
+    Shared -.-> Web
+    Shared -.-> API
+```
+
+Dashed links represent the intended architecture beyond the initial foundation.
+
 ## Getting started
 
 Requires **Node.js 24** and **pnpm 10.34.9**.
